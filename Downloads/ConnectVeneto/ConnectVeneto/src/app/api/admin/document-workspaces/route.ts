@@ -37,6 +37,7 @@ const workspaceFieldsSchema = z.object({
   order: z.number().int().min(0).max(9999).optional(),
   active: z.boolean().default(true),
   accessMode: z.enum(['all', 'explicit']).default('explicit'),
+  uploadMode: z.enum(['assistant', 'simple']).default('assistant'),
 });
 
 const createPayloadSchema = workspaceFieldsSchema.extend({

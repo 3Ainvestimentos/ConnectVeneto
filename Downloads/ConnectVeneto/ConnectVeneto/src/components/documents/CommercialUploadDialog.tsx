@@ -41,11 +41,14 @@ import type {
   CommercialDocumentEdit,
 } from "@/hooks/useCommercialDocuments";
 
-type Mode = "source" | "interview" | "review";
+/** `simple` é a tela única dos espaços sem assistente: fonte e metadados juntos. */
+type Mode = "source" | "interview" | "review" | "simple";
 
 interface CommercialUploadDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Espaço em que se está publicando — dá o nome na tela e o modo de publicação. */
+  workspace: DocumentWorkspace;
   /** Documento existente → o diálogo entra em modo de edição de metadados. */
   editing?: CommercialDocument | null;
   /** Espaços em que esta pessoa pode publicar — o destino possível de uma mudança. */
@@ -63,11 +66,15 @@ const LINK_FILE_TYPES: Array<{ value: CommercialFileType; label: string }> = [
 ];
 
 /**
- * Cadastro de documento na Biblioteca Comercial.
+ * Cadastro de documento num espaço da biblioteca.
  *
- * O fluxo é: escolher a fonte (arquivo ou link) e escrever uma descrição breve →
- * o assistente de IA entrevista quem está subindo para cobrir as lacunas →
- * revisão dos metadados sugeridos → gravação.
+ * Com assistente (`uploadMode: 'assistant'`), o fluxo é: escolher a fonte (arquivo ou
+ * link) e escrever uma descrição breve → o assistente de IA entrevista quem está
+ * subindo para cobrir as lacunas → revisão dos metadados sugeridos → gravação.
+ *
+ * Sem assistente (`uploadMode: 'simple'`), é uma tela só: fonte, título, descrição e
+ * tags escritos à mão. Nada do arquivo é lido nem enviado ao modelo. Serve a acervo
+ * padronizado, onde a entrevista só atrasaria quem já sabe o que escrever.
  *
  * O arquivo sobe direto para o Storage (não pela API route, por causa do limite de
  * corpo da Vercel) e o metadado é criado depois; se a gravação falhar, o arquivo
@@ -76,12 +83,14 @@ const LINK_FILE_TYPES: Array<{ value: CommercialFileType; label: string }> = [
 export function CommercialUploadDialog({
   open,
   onOpenChange,
+  workspace,
   editing,
   manageableWorkspaces = [],
   onCreate,
   onUpdate,
 }: CommercialUploadDialogProps) {
   const isEditing = !!editing;
+  const isSimple = workspace.uploadMode === "simple";
   const { ask, readFile, isThinking, isReadingFile } = useUploadAssistant();
 
   const [mode, setMode] = useState<Mode>("source");
@@ -113,13 +122,14 @@ export function CommercialUploadDialog({
   useEffect(() => {
     if (!open) return;
     if (editing) {
+      // Editar é sempre a mesma tela de metadados: o assistente só atua ao publicar.
       setMode("review");
       setTitle(editing.title);
       setDescription(editing.description);
       setTags(editing.tags);
       setWorkspaceId(workspaceIdOf(editing));
     } else {
-      setMode("source");
+      setMode(isSimple ? "simple" : "source");
       setSourceType("upload");
       setFile(null);
       setLinkUrl("");
@@ -136,7 +146,7 @@ export function CommercialUploadDialog({
     setRound(0);
     setTagInput("");
     setUploadProgress(null);
-  }, [open, editing]);
+  }, [open, editing, isSimple]);
 
   const effectiveFileName = file?.name ?? linkUrl;
 
@@ -171,6 +181,12 @@ export function CommercialUploadDialog({
 
     setFile(selected);
     setExtraction(null);
+
+    if (isSimple) {
+      // Sem assistente, o arquivo não é lido: só o nome vira sugestão de título.
+      setTitle((current) => current.trim() || selected.name.replace(/\.[^.]+$/, ""));
+      return;
+    }
 
     const mime = resolveUploadMime(selected.name, selected.type);
     const detectedType = (mime && UPLOAD_MIME_TO_FILE_TYPE[mime]) || "pdf";
@@ -257,6 +273,18 @@ export function CommercialUploadDialog({
   };
 
   const handleSave = async () => {
+    if (!isEditing && sourceType === "link" && !/^https:\/\/\S+$/.test(linkUrl.trim())) {
+      toast({
+        title: "Informe o link",
+        description: "Cole um endereço https do material.",
+        variant: "destructive",
+      });
+      return;
+    }
+    if (!isEditing && sourceType === "upload" && !file) {
+      toast({ title: "Selecione um arquivo", variant: "destructive" });
+      return;
+    }
     if (title.trim().length < 3 || description.trim().length < 10) {
       toast({
         title: "Faltam informações",
@@ -317,7 +345,7 @@ export function CommercialUploadDialog({
         });
       }
 
-      toast({ title: "Documento adicionado à Biblioteca Comercial" });
+      toast({ title: `Documento adicionado a ${workspace.label}` });
       onOpenChange(false);
     } catch (error) {
       // Sem metadado o arquivo não aparece na biblioteca: melhor removê-lo.
@@ -338,9 +366,11 @@ export function CommercialUploadDialog({
       <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="font-headline">
-            {isEditing ? "Editar documento" : "Adicionar documento comercial"}
+            {isEditing ? "Editar documento" : `Adicionar em ${workspace.label}`}
           </DialogTitle>
           <DialogDescription className="font-body">
+            {mode === "simple" &&
+              "Envie o arquivo ou cole o link e preencha os dados. É pela descrição que a busca encontra o material."}
             {mode === "source" &&
               "Envie o arquivo ou cole o link e descreva brevemente o material. O assistente de IA completa o resto."}
             {mode === "interview" &&
@@ -350,7 +380,7 @@ export function CommercialUploadDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {mode === "source" && (
+        {(mode === "source" || mode === "simple") && (
           <div className="space-y-4">
             <div className="flex gap-2">
               <Button
@@ -460,19 +490,21 @@ export function CommercialUploadDialog({
               </div>
             )}
 
-            <div className="space-y-2">
-              <Label htmlFor="commercial-brief" className="font-body">
-                Descrição breve
-              </Label>
-              <Textarea
-                id="commercial-brief"
-                rows={3}
-                placeholder="Ex.: lâmina do fundo de crédito privado para clientes conservadores"
-                value={briefDescription}
-                onChange={(event) => setBriefDescription(event.target.value)}
-                className="font-body"
-              />
-            </div>
+            {mode === "source" && (
+              <div className="space-y-2">
+                <Label htmlFor="commercial-brief" className="font-body">
+                  Descrição breve
+                </Label>
+                <Textarea
+                  id="commercial-brief"
+                  rows={3}
+                  placeholder="Ex.: lâmina do fundo de crédito privado para clientes conservadores"
+                  value={briefDescription}
+                  onChange={(event) => setBriefDescription(event.target.value)}
+                  className="font-body"
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -512,7 +544,7 @@ export function CommercialUploadDialog({
           </div>
         )}
 
-        {mode === "review" && (
+        {(mode === "review" || mode === "simple") && (
           <div className="space-y-4">
             {isEditing && manageableWorkspaces.length > 1 && (
               <div className="space-y-2">
@@ -657,7 +689,7 @@ export function CommercialUploadDialog({
             </>
           )}
 
-          {mode === "review" && (
+          {(mode === "review" || mode === "simple") && (
             <Button type="button" onClick={handleSave} disabled={isSaving} className="font-body">
               {isSaving && <Loader2 className="mr-1.5 h-4 w-4 animate-spin" />}
               {isEditing ? "Salvar alterações" : "Publicar na biblioteca"}

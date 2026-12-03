@@ -52,6 +52,7 @@ import {
   workspaceViewKey,
   type DocumentWorkspace,
   type DocumentWorkspaceAccessMode,
+  type DocumentWorkspaceUploadMode,
 } from '@/config/document-workspaces';
 
 const API = '/api/admin/document-workspaces';
@@ -100,6 +101,7 @@ type FormState = {
   icon: string;
   active: boolean;
   accessMode: DocumentWorkspaceAccessMode;
+  uploadMode: DocumentWorkspaceUploadMode;
 };
 
 const EMPTY_FORM: FormState = {
@@ -109,11 +111,17 @@ const EMPTY_FORM: FormState = {
   icon: 'FolderOpen',
   active: true,
   accessMode: 'explicit',
+  uploadMode: 'assistant',
 };
 
 const ACCESS_MODE_LABEL: Record<DocumentWorkspaceAccessMode, string> = {
   all: 'Toda a empresa',
   explicit: 'Só quem recebe acesso',
+};
+
+const UPLOAD_MODE_LABEL: Record<DocumentWorkspaceUploadMode, string> = {
+  assistant: 'Assistente de IA',
+  simple: 'Formulário simples',
 };
 
 /* ------------------------------------------------------------------------ */
@@ -146,6 +154,7 @@ function WorkspaceForm({
             icon: canonicalWorkspaceIconName(editing.icon),
             active: editing.active,
             accessMode: editing.accessMode,
+            uploadMode: editing.uploadMode,
           }
         : EMPTY_FORM
     );
@@ -173,6 +182,7 @@ function WorkspaceForm({
         icon: form.icon,
         active: form.active,
         accessMode: form.accessMode,
+        uploadMode: form.uploadMode,
       };
       if (editing) {
         await adminRequest(`${API}?id=${encodeURIComponent(editing.id)}`, {
@@ -306,6 +316,32 @@ function WorkspaceForm({
                 </SelectContent>
               </Select>
             </div>
+          </div>
+
+          <div className="grid gap-2">
+            <Label>Como se publica</Label>
+            <Select
+              value={form.uploadMode}
+              onValueChange={(uploadMode) =>
+                setForm((current) => ({
+                  ...current,
+                  uploadMode: uploadMode as DocumentWorkspaceUploadMode,
+                }))
+              }
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="assistant">{UPLOAD_MODE_LABEL.assistant}</SelectItem>
+                <SelectItem value="simple">{UPLOAD_MODE_LABEL.simple}</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">
+              {form.uploadMode === 'assistant'
+                ? 'A IA lê o arquivo, pergunta o que faltou e sugere título, descrição e tags.'
+                : 'Uma tela só: arquivo (ou link), título, descrição e tags, escritos à mão.'}
+            </p>
           </div>
 
           <label className="flex items-center justify-between gap-3 rounded-lg border p-3">
@@ -453,6 +489,7 @@ function WorkspacesTable() {
                     <TableHead className="w-24">Ordem</TableHead>
                     <TableHead>Espaço</TableHead>
                     <TableHead>Quem vê</TableHead>
+                    <TableHead>Publicação</TableHead>
                     <TableHead className="text-right">Documentos</TableHead>
                     <TableHead className="w-24">Ativa</TableHead>
                     <TableHead className="w-24 text-right">Ações</TableHead>
@@ -503,6 +540,11 @@ function WorkspacesTable() {
                         <TableCell>
                           <Badge variant={workspace.accessMode === 'all' ? 'secondary' : 'outline'}>
                             {ACCESS_MODE_LABEL[workspace.accessMode]}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant="outline">
+                            {UPLOAD_MODE_LABEL[workspace.uploadMode]}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-right tabular-nums">{documentCount}</TableCell>

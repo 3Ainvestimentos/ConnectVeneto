@@ -38,16 +38,28 @@ export const COMMERCIAL_WORKSPACE_ID = 'comercial';
  */
 export type DocumentWorkspaceAccessMode = 'all' | 'explicit';
 
+/**
+ * Como se publica num espaço.
+ * - `assistant`: o fluxo com IA — lê o arquivo, entrevista quem publica e sugere os
+ *   metadados. Vale a pena num acervo heterogêneo, onde a descrição é o que faz a
+ *   busca encontrar o material.
+ * - `simple`: um formulário só — arquivo (ou link), título, descrição e tags. Para
+ *   acervo padronizado, em que quem publica já sabe o que escrever e a entrevista só
+ *   atrasa.
+ */
+export type DocumentWorkspaceUploadMode = 'assistant' | 'simple';
+
 export interface DocumentWorkspace {
   id: string;
   label: string;
   description: string;
-  /** Nome de ícone lucide — reservado para a tela de administração (fase 2). */
+  /** Nome de ícone lucide, da lista curada em `components/layout/module-icons`. */
   icon: string;
   /** Ordem das abas, crescente. */
   order: number;
   active: boolean;
   accessMode: DocumentWorkspaceAccessMode;
+  uploadMode: DocumentWorkspaceUploadMode;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -60,6 +72,8 @@ const workspaceSchema = z.object({
   order: z.number().int().default(100),
   active: z.boolean().default(true),
   accessMode: z.enum(['all', 'explicit']).default('all'),
+  // O padrão é o fluxo que já existia: um espaço gravado antes deste campo mantém a IA.
+  uploadMode: z.enum(['assistant', 'simple']).default('assistant'),
   createdAt: z.string().optional(),
   updatedAt: z.string().optional(),
 });
