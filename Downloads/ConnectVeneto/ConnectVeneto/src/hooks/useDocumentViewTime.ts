@@ -2,25 +2,28 @@
 
 import { useEffect, useRef } from "react";
 import { addDocumentToCollection } from "@/lib/firestore-service";
+import {
+  DOCUMENT_VIEW_TIME_EVENT,
+  type DocumentViewEndReason,
+} from "@/lib/document-audit";
 
-/** Evento em `audit_logs` com o tempo que um documento ficou aberto no visualizador. */
-export const DOCUMENT_VIEW_TIME_EVENT = "document_view_time";
+export { DOCUMENT_VIEW_TIME_EVENT };
 
-/** De quanto em quanto tempo o relógio confere se o documento está sendo visto. */
+/** De quanto em quanto tempo o relógio confere se o material está em foco. */
 const TICK_MS = 5_000;
+
 /**
- * Ler um PDF ou mexer num simulador pode passar muito tempo sem mouse/teclado na
- * janela (os eventos de dentro do iframe não chegam aqui). Por isso o teto de
- * inatividade é largo: só corta a tela esquecida aberta.
+ * Trecho máximo antes de gravar um parcial e começar outro. Serve para dois fins:
+ * o registro sobrevive a um navegador fechado à força, e uma reunião longa aparece
+ * como uma sequência de trechos com horários, não como um bloco só.
  */
-const IDLE_MS = 30 * 60_000;
+const MAX_SEGMENT_MS = 10 * 60_000;
+
 /** Abrir e fechar na hora não vira registro. */
 const MIN_SECONDS = 1;
 
-const ACTIVITY_EVENTS = ["mousemove", "mousedown", "keydown", "scroll", "touchstart", "wheel"] as const;
-
 export type DocumentView = {
-  /** Mesmo id gravado em `details.viewId` no evento de abertura (document_download). */
+  /** Mesmo id gravado em `details.viewId` no evento de abertura. */
   viewId: string;
   documentId: string;
   documentName: string;
@@ -29,60 +32,84 @@ export type DocumentView = {
   segment?: string;
   userId: string | null;
   userName: string;
+  /** E-mail de quem abriu — é por ele que a auditoria cruza com a agenda da pessoa. */
+  userEmail?: string;
 };
 
-/** Id que liga a abertura do documento aos registros de tempo dela. */
+/** Id que liga a abertura do material aos registros de tempo dela. */
 export const newDocumentViewId = (): string =>
   typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 /**
- * Mede quanto tempo o documento ficou aberto no visualizador, com a aba visível, e
- * grava em `audit_logs` ao fechar.
+ * Mede a permanência de um material aberto no visualizador do Connect e grava em
+ * `audit_logs`.
  *
- * Se a pessoa troca de aba ou fecha o navegador com o documento aberto, o trecho
- * até ali é gravado na hora (a gravação no fechamento é melhor esforço); voltando,
- * a contagem continua num novo registro com o mesmo `viewId`. O tempo de uma
- * abertura é a soma de `durationSeconds` dos registros com o mesmo `viewId`.
+ * São duas medidas, de propósito:
+ * - `openSeconds`: relógio de parede com o material aberto no trecho.
+ * - `durationSeconds`: quanto desse tempo a janela esteve **em foco** — a tela que a
+ *   pessoa estava de fato olhando. É a medida de uso efetivo pedida pela auditoria.
+ *
+ * O foco é lido com `document.hasFocus()` a cada tique, e não pelos eventos de
+ * mouse/teclado: um sistema HTML roda num iframe de origem opaca e os eventos de
+ * dentro dele nunca chegam aqui — mas `hasFocus()` continua verdadeiro enquanto o
+ * iframe está em foco, então mexer no simulador conta como uso.
+ *
+ * Um trecho termina ao fechar o material, ao esconder a aba (troca de aba, minimizar,
+ * fechar o navegador) ou ao passar de `MAX_SEGMENT_MS`; voltando, a contagem segue
+ * num trecho novo com o mesmo `viewId`. O tempo de uma abertura é a soma dos trechos
+ * com aquele `viewId`.
  */
 export function useDocumentViewTime(view: DocumentView | null): void {
   const viewRef = useRef<DocumentView | null>(null);
-  const activeMsRef = useRef(0);
-  const startedAtRef = useRef<string | null>(null);
+  const focusMsRef = useRef(0);
+  const segmentStartRef = useRef<number | null>(null);
   const lastTickRef = useRef(Date.now());
-  const lastActivityRef = useRef(Date.now());
-  const countingRef = useRef(false);
+  const inFocusRef = useRef(false);
 
-  const isActiveNow = (now: number): boolean =>
+  /** Conta o tempo só com a aba visível e a janela (ou o iframe dela) em foco. */
+  const isInFocus = (): boolean =>
     typeof document !== "undefined" &&
     document.visibilityState === "visible" &&
-    now - lastActivityRef.current < IDLE_MS;
+    (typeof document.hasFocus === "function" ? document.hasFocus() : true);
 
-  const tick = () => {
+  /** Fecha o intervalo aberto desde o último tique e reavalia o foco. */
+  const accumulate = () => {
     const now = Date.now();
-    if (viewRef.current && countingRef.current) {
+    if (viewRef.current && inFocusRef.current) {
       // Teto: um timer atrasado (máquina suspensa) não vira horas de leitura.
-      activeMsRef.current += Math.min(now - lastTickRef.current, TICK_MS * 2);
+      focusMsRef.current += Math.min(now - lastTickRef.current, TICK_MS * 2);
     }
     lastTickRef.current = now;
-    countingRef.current = isActiveNow(now);
+    inFocusRef.current = isInFocus();
   };
 
-  const flush = (reason: "closed" | "hidden") => {
-    tick();
+  const startSegment = () => {
+    const now = Date.now();
+    segmentStartRef.current = now;
+    focusMsRef.current = 0;
+    lastTickRef.current = now;
+    inFocusRef.current = isInFocus();
+  };
+
+  const flush = (reason: DocumentViewEndReason) => {
+    accumulate();
     const current = viewRef.current;
-    const seconds = Math.round(activeMsRef.current / 1000);
-    const startedAt = startedAtRef.current;
-    activeMsRef.current = 0;
-    startedAtRef.current = null;
-    if (!current || seconds < MIN_SECONDS) return;
+    const startedAtMs = segmentStartRef.current;
+    const endedAtMs = Date.now();
+    const durationSeconds = Math.round(focusMsRef.current / 1000);
+    const openSeconds = startedAtMs ? Math.round((endedAtMs - startedAtMs) / 1000) : 0;
+
+    focusMsRef.current = 0;
+    segmentStartRef.current = null;
+    if (!current || !startedAtMs || openSeconds < MIN_SECONDS) return;
 
     void addDocumentToCollection("audit_logs", {
       eventType: DOCUMENT_VIEW_TIME_EVENT,
       userId: current.userId,
       userName: current.userName,
-      timestamp: new Date().toISOString(),
+      timestamp: new Date(endedAtMs).toISOString(),
       details: {
         viewId: current.viewId,
         documentId: current.documentId,
@@ -92,25 +119,28 @@ export function useDocumentViewTime(view: DocumentView | null): void {
         contentType: current.contentType,
         source: current.source,
         segment: current.segment,
-        durationSeconds: seconds,
-        startedAt,
+        userEmail: current.userEmail ?? null,
+        startedAt: new Date(startedAtMs).toISOString(),
+        endedAt: new Date(endedAtMs).toISOString(),
+        durationSeconds,
+        openSeconds,
         endReason: reason,
       },
     }).catch((error) => console.error("[documentViewTime] falha ao gravar tempo:", error));
   };
 
-  const startSegment = () => {
-    const now = Date.now();
-    startedAtRef.current = new Date(now).toISOString();
-    activeMsRef.current = 0;
-    lastTickRef.current = now;
-    lastActivityRef.current = now;
-    countingRef.current = isActiveNow(now);
+  const tick = () => {
+    accumulate();
+    const startedAtMs = segmentStartRef.current;
+    if (viewRef.current && startedAtMs && Date.now() - startedAtMs >= MAX_SEGMENT_MS) {
+      flush("partial");
+      startSegment();
+    }
   };
 
   const viewId = view?.viewId ?? null;
 
-  // Abriu, trocou ou fechou o documento.
+  // Abriu, trocou ou fechou o material.
   useEffect(() => {
     if (!view) return;
     viewRef.current = view;
@@ -125,31 +155,30 @@ export function useDocumentViewTime(view: DocumentView | null): void {
   useEffect(() => {
     if (!viewId) return;
 
-    const onActivity = () => {
-      lastActivityRef.current = Date.now();
-      if (!countingRef.current) tick();
-    };
-
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") {
         flush("hidden");
-      } else if (viewRef.current) {
+      } else if (viewRef.current && !segmentStartRef.current) {
         startSegment();
       }
     };
 
     const onPageHide = () => flush("hidden");
+    /** Ganhar ou perder o foco marca a virada na hora, sem esperar o tique. */
+    const onFocusChange = () => accumulate();
 
     const interval = window.setInterval(tick, TICK_MS);
-    ACTIVITY_EVENTS.forEach((event) => window.addEventListener(event, onActivity, { passive: true }));
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pagehide", onPageHide);
+    window.addEventListener("focus", onFocusChange);
+    window.addEventListener("blur", onFocusChange);
 
     return () => {
       window.clearInterval(interval);
-      ACTIVITY_EVENTS.forEach((event) => window.removeEventListener(event, onActivity));
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pagehide", onPageHide);
+      window.removeEventListener("focus", onFocusChange);
+      window.removeEventListener("blur", onFocusChange);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- os handlers só leem refs.
   }, [viewId]);

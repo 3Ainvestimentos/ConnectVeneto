@@ -44,6 +44,8 @@ function AuditLayoutContent({
     activeTab = "/audit/content-interaction";
   } else if (pathname.includes('/module-time')) {
     activeTab = "/audit/module-time";
+  } else if (pathname.includes('/document-usage')) {
+    activeTab = "/audit/document-usage";
   }
 
 
@@ -63,10 +65,11 @@ function AuditLayoutContent({
         actions={<DatePickerWithRange date={dateRange} onDateChange={setDateRange} />}
       />
       <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
-          <TabsList className="grid w-full grid-cols-1 md:grid-cols-3">
+          <TabsList className="grid w-full grid-cols-1 md:grid-cols-4">
               <TabsTrigger value="/audit">Logins</TabsTrigger>
               <TabsTrigger value="/audit/content-interaction">Conteúdos</TabsTrigger>
               <TabsTrigger value="/audit/module-time">Tempo por módulo</TabsTrigger>
+              <TabsTrigger value="/audit/document-usage">Uso de materiais</TabsTrigger>
           </TabsList>
       </Tabs>
       <div className="pt-4">
