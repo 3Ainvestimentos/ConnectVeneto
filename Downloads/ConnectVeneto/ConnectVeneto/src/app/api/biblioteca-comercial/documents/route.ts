@@ -3,8 +3,9 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { getStorage } from 'firebase-admin/storage';
 import { z } from 'zod';
 import {
+  authorizeDocumentWorkspaceManager,
   logSecurityEvent,
-  requireBibliotecaComercialManager,
+  requireCorporateUser,
   securityErrorResponse,
 } from '@/lib/security';
 import { getFirebaseAdminApp } from '@/lib/firebase-admin';
@@ -14,6 +15,11 @@ import {
   COMMERCIAL_STORAGE_FOLDER,
   MAX_UPLOAD_BYTES,
 } from '@/config/biblioteca-comercial';
+import {
+  COMMERCIAL_WORKSPACE_ID,
+  WORKSPACE_ID_PATTERN,
+  workspaceIdOf,
+} from '@/config/document-workspaces';
 
 const MAX_TAGS = 12;
 
@@ -23,6 +29,13 @@ const httpsUrlSchema = z
   .min(1, 'Informe o endereço do documento.')
   .max(2048, 'URL muito longa.')
   .refine((value) => /^https:\/\/[^\s]+$/.test(value), 'O endereço deve ser uma URL https://.');
+
+/** Espaço em que o documento é publicado; omitido, é o comercial (o de sempre). */
+const workspaceIdSchema = z
+  .string()
+  .trim()
+  .regex(WORKSPACE_ID_PATTERN, 'Espaço de trabalho inválido.')
+  .default(COMMERCIAL_WORKSPACE_ID);
 
 const baseFieldsSchema = z.object({
   title: z.string().trim().min(3, 'O título precisa de pelo menos 3 caracteres.').max(200),
@@ -44,6 +57,7 @@ const baseFieldsSchema = z.object({
  * apagar objetos de outras áreas do bucket.
  */
 const uploadPayloadSchema = baseFieldsSchema.extend({
+  workspaceId: workspaceIdSchema,
   sourceType: z.literal('upload'),
   fileType: z.enum(['pdf', 'ppt', 'audio', 'image', 'html']),
   downloadUrl: httpsUrlSchema,
@@ -61,6 +75,7 @@ const uploadPayloadSchema = baseFieldsSchema.extend({
 });
 
 const linkPayloadSchema = baseFieldsSchema.extend({
+  workspaceId: workspaceIdSchema,
   sourceType: z.literal('link'),
   fileType: z.enum(['pdf', 'ppt', 'audio', 'image', 'link']),
   downloadUrl: httpsUrlSchema,
@@ -112,7 +127,7 @@ const handleError = (error: unknown, action: string) => {
 /** Cria o metadado de um documento (arquivo já enviado ao Storage, ou link externo). */
 export async function POST(request: Request) {
   try {
-    const context = await requireBibliotecaComercialManager(request.headers.get('Authorization'));
+    const authenticated = await requireCorporateUser(request.headers.get('Authorization'));
 
     const rawBody = await request.json().catch(() => null);
     const parsed = createPayloadSchema.safeParse(rawBody);
@@ -122,9 +137,12 @@ export async function POST(request: Request) {
 
     const now = new Date().toISOString();
     const payload = parsed.data;
+    // A permissão é do espaço em que se publica, não da biblioteca inteira.
+    const context = await authorizeDocumentWorkspaceManager(authenticated, payload.workspaceId);
     const db = getFirestore(getFirebaseAdminApp());
 
     const docRef = await db.collection(COMMERCIAL_DOCUMENTS_COLLECTION).add({
+      workspaceId: payload.workspaceId,
       title: payload.title,
       description: payload.description,
       tags: normalizeTags(payload.tags),
@@ -149,6 +167,7 @@ export async function POST(request: Request) {
     logSecurityEvent('[api/biblioteca-comercial/documents] documento criado', {
       email: context.email,
       documentId: docRef.id,
+      workspaceId: payload.workspaceId,
       sourceType: payload.sourceType,
     });
 
@@ -164,7 +183,7 @@ export async function POST(request: Request) {
 /** Edita título, descrição e tags. */
 export async function PATCH(request: Request) {
   try {
-    const context = await requireBibliotecaComercialManager(request.headers.get('Authorization'));
+    const authenticated = await requireCorporateUser(request.headers.get('Authorization'));
 
     const id = new URL(request.url).searchParams.get('id')?.trim();
     if (!id) return invalidRequest('Informe o id do documento.');
@@ -177,9 +196,16 @@ export async function PATCH(request: Request) {
 
     const db = getFirestore(getFirebaseAdminApp());
     const docRef = db.collection(COMMERCIAL_DOCUMENTS_COLLECTION).doc(id);
-    if (!(await docRef.get()).exists) {
+    const snapshot = await docRef.get();
+    if (!snapshot.exists) {
       return NextResponse.json({ error: 'Documento nao encontrado.' }, { status: 404 });
     }
+
+    // Quem edita precisa gerir o espaço onde o documento está.
+    const context = await authorizeDocumentWorkspaceManager(
+      authenticated,
+      workspaceIdOf(snapshot.data() ?? {})
+    );
 
     const { title, description, tags } = parsed.data;
     await docRef.update({
@@ -206,7 +232,7 @@ export async function PATCH(request: Request) {
 /** Exclui o documento e, quando for upload, também o arquivo no Storage. */
 export async function DELETE(request: Request) {
   try {
-    const context = await requireBibliotecaComercialManager(request.headers.get('Authorization'));
+    const authenticated = await requireCorporateUser(request.headers.get('Authorization'));
 
     const id = new URL(request.url).searchParams.get('id')?.trim();
     if (!id) return invalidRequest('Informe o id do documento.');
@@ -218,6 +244,12 @@ export async function DELETE(request: Request) {
     if (!snapshot.exists) {
       return NextResponse.json({ error: 'Documento nao encontrado.' }, { status: 404 });
     }
+
+    // Quem exclui precisa gerir o espaço onde o documento está.
+    const context = await authorizeDocumentWorkspaceManager(
+      authenticated,
+      workspaceIdOf(snapshot.data() ?? {})
+    );
 
     const storagePath = snapshot.data()?.storagePath;
     await docRef.delete();

@@ -85,6 +85,11 @@ export const COMMERCIAL_FILE_TYPE_LABEL: Record<CommercialFileType, string> = {
 
 export interface CommercialDocument {
   id: string;
+  /**
+   * Espaço de trabalho (aba) a que o documento pertence. Ausente no acervo anterior
+   * aos espaços, que pertence ao comercial — use `workspaceIdOf` para ler.
+   */
+  workspaceId?: string;
   title: string;
   /** Descrição rica — é o principal insumo da busca por IA. */
   description: string;

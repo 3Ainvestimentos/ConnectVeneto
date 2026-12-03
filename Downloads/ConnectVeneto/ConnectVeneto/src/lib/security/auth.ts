@@ -2,6 +2,11 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { z } from 'zod';
 import { getFirebaseAdminApp } from '@/lib/firebase-admin';
 import { verifyCorporateRequest } from '@/lib/api-auth';
+import {
+  COMMERCIAL_WORKSPACE_ID,
+  workspaceGrantKey,
+  workspaceManageKey,
+} from '@/config/document-workspaces';
 
 const emailSchema = z.string().trim().toLowerCase().email();
 
@@ -100,10 +105,9 @@ export async function isSuperAdminAddress(email: string | null | undefined): Pro
  * Busca a permissão de um colaborador no Firestore. Tenta primeiro pelo `authUid`
  * (vínculo forte) e depois pelo e-mail normalizado, que é como a base de RH é importada.
  */
-async function collaboratorHasPermission(
-  context: AuthenticatedRequestContext,
-  permissionKey: string
-): Promise<boolean> {
+async function findCollaboratorData(
+  context: AuthenticatedRequestContext
+): Promise<Record<string, unknown> | null> {
   const app = getFirebaseAdminApp();
   const db = getFirestore(app);
   const collaborators = db.collection('collaborators');
@@ -113,10 +117,32 @@ async function collaboratorHasPermission(
     ? await collaborators.where('email', '==', context.email).limit(1).get()
     : byUid;
 
-  if (snapshot.empty) return false;
+  if (snapshot.empty) return null;
+  return (snapshot.docs[0].data() ?? null) as Record<string, unknown> | null;
+}
 
-  const permissions = snapshot.docs[0].data()?.permissions;
+async function collaboratorHasPermission(
+  context: AuthenticatedRequestContext,
+  permissionKey: string
+): Promise<boolean> {
+  const data = await findCollaboratorData(context);
+  const permissions = data?.permissions as Record<string, unknown> | undefined;
   return !!permissions && permissions[permissionKey] === true;
+}
+
+/**
+ * Concessão por módulo/espaço em `collaborators.modulePermissions` — o mapa
+ * `{ '<chave>': ['<chave>:view', '<chave>:manage'] }`.
+ */
+async function collaboratorHasGrant(
+  context: AuthenticatedRequestContext,
+  grantKey: string,
+  permission: string
+): Promise<boolean> {
+  const data = await findCollaboratorData(context);
+  const byModule = data?.modulePermissions as Record<string, unknown> | undefined;
+  const grants = byModule?.[grantKey];
+  return Array.isArray(grants) && grants.includes(permission);
 }
 
 /**
@@ -206,13 +232,48 @@ export async function requireBibliotecaComercialViewer(
 export async function requireBibliotecaComercialManager(
   authorizationHeader: string | null
 ): Promise<AuthenticatedRequestContext> {
-  const context = await requireCorporateUser(authorizationHeader);
+  return requireDocumentWorkspaceManager(authorizationHeader, COMMERCIAL_WORKSPACE_ID);
+}
 
+/**
+ * Autoriza escrita num espaço de trabalho da biblioteca: super admin, a permissão
+ * antiga da Biblioteca Comercial (só no espaço `comercial`, para ninguém perder a
+ * curadoria que já tinha) ou o grant `docs-<id>:manage` do espaço.
+ */
+export async function requireDocumentWorkspaceManager(
+  authorizationHeader: string | null,
+  workspaceId: string
+): Promise<AuthenticatedRequestContext> {
+  const context = await requireCorporateUser(authorizationHeader);
+  return authorizeDocumentWorkspaceManager(context, workspaceId);
+}
+
+/**
+ * Mesma autorização, para quem já autenticou o pedido — o espaço do documento só é
+ * conhecido depois de ler o documento (editar e excluir).
+ */
+export async function authorizeDocumentWorkspaceManager(
+  context: AuthenticatedRequestContext,
+  workspaceId: string
+): Promise<AuthenticatedRequestContext> {
   if (await isSuperAdminEmail(context.email)) {
     return context;
   }
 
-  if (await collaboratorHasPermission(context, 'canManageBibliotecaComercial')) {
+  if (
+    workspaceId === COMMERCIAL_WORKSPACE_ID &&
+    (await collaboratorHasPermission(context, 'canManageBibliotecaComercial'))
+  ) {
+    return context;
+  }
+
+  if (
+    await collaboratorHasGrant(
+      context,
+      workspaceGrantKey(workspaceId),
+      workspaceManageKey(workspaceId)
+    )
+  ) {
     return context;
   }
 

@@ -231,6 +231,21 @@ service cloud.firestore {
     }
 
     /**
+     * documentWorkspaces — as abas da biblioteca de documentos.
+     * Somente leitura pelo client; escrita só por API route (Admin SDK), porque a
+     * permissão mora no documento do colaborador, que as rules não consultam por
+     * e-mail. Qualquer autenticado lê: o registro das abas não guarda segredo.
+     *
+     * Atenção: separar em espaços organiza a visão, não fecha o acervo —
+     * `commercialDocuments` segue legível por qualquer autenticado. Ver
+     * src/config/document-workspaces.ts.
+     */
+    match /documentWorkspaces/{workspaceId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    /**
      * Favoritos da biblioteca de documentos, um documento por usuário
      * (ID do documento = auth.uid). Cada um só lê e escreve o próprio.
      */
