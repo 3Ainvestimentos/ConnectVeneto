@@ -10,6 +10,7 @@ import {
   COMMERCIAL_DOCUMENTS_COLLECTION,
   type CommercialDocument,
 } from '@/config/biblioteca-comercial';
+import { COMMERCIAL_WORKSPACE_ID, workspaceIdOf } from '@/config/document-workspaces';
 
 export type CommercialDocumentDraft = {
   title: string;
@@ -57,14 +58,16 @@ const authorizedRequest = async (
 };
 
 /**
- * Biblioteca Comercial — acervo da aba "Comercial" em /documents.
+ * Acervo de um espaço de trabalho da biblioteca (aba de /documents).
  *
- * Leitura: direto na coleção `commercialDocuments` (realtime, como as demais coleções).
+ * Leitura: direto na coleção `commercialDocuments` (realtime, como as demais
+ * coleções), filtrando o espaço no cliente — o acervo inteiro já vinha assim, e um
+ * `where` por espaço só trocaria uma lista por várias.
  * Escrita: nunca direto no Firestore — as rules liberam só leitura, e a permissão
- * `canManageBibliotecaComercial` mora no documento do colaborador, que elas não
- * conseguem consultar por e-mail.
+ * de gerir o espaço mora no documento do colaborador, que elas não conseguem
+ * consultar por e-mail.
  */
-export function useCommercialDocuments() {
+export function useCommercialDocuments(workspaceId: string = COMMERCIAL_WORKSPACE_ID) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const isEnabled = !!user;
@@ -92,8 +95,11 @@ export function useCommercialDocuments() {
 
   /** Mais recentes primeiro — a ordenação da vitrine é por relevância de uso, não alfabética. */
   const sortedDocuments = useMemo(
-    () => [...documents].sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')),
-    [documents]
+    () =>
+      documents
+        .filter((document) => workspaceIdOf(document) === workspaceId)
+        .sort((a, b) => (b.createdAt ?? '').localeCompare(a.createdAt ?? '')),
+    [documents, workspaceId]
   );
 
   const invalidate = useCallback(() => {
@@ -101,7 +107,8 @@ export function useCommercialDocuments() {
   }, [queryClient]);
 
   const createMutation = useMutation<void, Error, CommercialDocumentDraft>({
-    mutationFn: (draft) => authorizedRequest(API_PATH, { method: 'POST', body: draft }),
+    // O espaço vem do contexto da aba, não do formulário: publica-se onde se está.
+    mutationFn: (draft) => authorizedRequest(API_PATH, { method: 'POST', body: { ...draft, workspaceId } }),
     onSuccess: invalidate,
   });
 

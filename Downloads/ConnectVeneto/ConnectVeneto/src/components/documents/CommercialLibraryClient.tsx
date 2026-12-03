@@ -43,6 +43,7 @@ import {
   DOCUMENT_OPEN_EVENT,
   type DocumentOpenMode,
 } from "@/lib/document-audit";
+import type { DocumentWorkspace } from "@/config/document-workspaces";
 import type { CommercialDocument } from "@/config/biblioteca-comercial";
 import { CommercialDocumentCard } from "@/components/documents/CommercialDocumentCard";
 import { CommercialUploadDialog } from "@/components/documents/CommercialUploadDialog";
@@ -51,23 +52,30 @@ import { FavoritesQuickAccess } from "@/components/documents/FavoritesQuickAcces
 import { InteractiveHtmlDialog } from "@/components/documents/InteractiveHtmlDialog";
 
 interface CommercialLibraryClientProps {
+  /** Espaço de trabalho que esta aba mostra. */
+  workspace: DocumentWorkspace;
+  /** Se esta pessoa pode publicar, editar e excluir neste espaço. */
+  canManage: boolean;
   /** Repositório interno já mesclado (estático + Firestore); vazio sem permissão. */
   internalDocuments: DocumentType[];
 }
 
 /**
- * Aba "Comercial" da biblioteca: uma barra de busca que entende descrições em
- * linguagem natural e ordena os cards por aderência, favoritos em acesso rápido e o
- * acervo completo abaixo. A busca cobre também o repositório interno.
+ * Aba de um espaço de trabalho da biblioteca: uma barra de busca que entende
+ * descrições em linguagem natural e ordena os cards por aderência, favoritos em
+ * acesso rápido e o acervo do espaço abaixo. A busca cobre também o repositório
+ * interno, para quem pode vê-lo.
  */
 export default function CommercialLibraryClient({
+  workspace,
+  canManage,
   internalDocuments,
 }: CommercialLibraryClientProps) {
   const router = useRouter();
-  const { user, permissions, isSuperAdmin } = useAuth();
+  const { user } = useAuth();
   const { collaborators } = useCollaborators();
   const { documents, loading, createDocument, updateDocument, deleteDocument } =
-    useCommercialDocuments();
+    useCommercialDocuments(workspace.id);
   const { isFavorite, toggleFavorite } = useDocumentFavorites();
 
   const [query, setQuery] = useState("");
@@ -79,8 +87,6 @@ export default function CommercialLibraryClient({
   const [uploadOpen, setUploadOpen] = useState(false);
   const [editingDocument, setEditingDocument] = useState<CommercialDocument | null>(null);
   const [pendingDeletion, setPendingDeletion] = useState<UnifiedDocument | null>(null);
-
-  const canManage = isSuperAdmin || permissions.canManageBibliotecaComercial;
 
   const commercialUnified = useMemo(
     () => documents.map(toUnifiedFromCommercial),
@@ -148,6 +154,8 @@ export default function CommercialLibraryClient({
         contentType: document.kind,
         source: DOCUMENT_AUDIT_SOURCE,
         segment: document.segment,
+        workspaceId: workspace.id,
+        workspaceLabel: workspace.label,
         userEmail: view.userEmail ?? null,
         openMode,
         timeTracked: openMode === "viewer",
@@ -311,12 +319,12 @@ export default function CommercialLibraryClient({
           <div className="py-12 text-center">
             <FolderOpen className="mx-auto mb-4 h-12 w-12 text-muted-foreground" />
             <p className="font-headline text-xl font-semibold text-muted-foreground">
-              A Biblioteca Comercial ainda está vazia.
+              {workspace.label} ainda está vazia.
             </p>
             <p className="font-body text-muted-foreground">
               {canManage
                 ? "Use “Adicionar documento” para publicar o primeiro material."
-                : "Peça a um gestor da biblioteca para publicar os materiais."}
+                : "Peça a quem cuida deste espaço para publicar os materiais."}
             </p>
           </div>
         )

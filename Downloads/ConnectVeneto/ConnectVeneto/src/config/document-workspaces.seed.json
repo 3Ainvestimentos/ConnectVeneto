@@ -1,0 +1,11 @@
+[
+  {
+    "id": "comercial",
+    "label": "Biblioteca Comercial",
+    "description": "Materiais para usar em reunião com cliente.",
+    "icon": "briefcase",
+    "order": 10,
+    "active": true,
+    "accessMode": "all"
+  }
+]

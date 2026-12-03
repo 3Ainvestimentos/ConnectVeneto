@@ -57,6 +57,9 @@ export interface DocumentAuditBase {
   segment?: string;
   /** E-mail de quem abriu — a chave para cruzar com a agenda da pessoa. */
   userEmail?: string;
+  /** Espaço de trabalho (aba) de onde o material foi aberto. */
+  workspaceId?: string;
+  workspaceLabel?: string;
 }
 
 export interface DocumentOpenDetails extends DocumentAuditBase {

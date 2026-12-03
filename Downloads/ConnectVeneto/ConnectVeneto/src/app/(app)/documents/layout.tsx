@@ -4,24 +4,25 @@ import { useAuth } from "@/contexts/AuthContext";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { useVisibleDocumentWorkspaces } from "@/hooks/useDocumentWorkspaces";
 
 export default function DocumentsLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  const { user, loading, permissions } = useAuth();
+  const { user, loading, permissions, isSuperAdmin } = useAuth();
+  const { items: visibleWorkspaces, loading: loadingWorkspaces } = useVisibleDocumentWorkspaces();
   const router = useRouter();
   const [isAuthorized, setIsAuthorized] = useState(false);
 
-  // Quem só tem a Biblioteca Comercial também entra: a página abre direto na aba dela.
+  // Quem só tem um espaço de trabalho também entra: a página abre direto na aba dele.
   const canViewAnyLibrary =
-    permissions.canViewDocuments ||
-    permissions.canViewBibliotecaComercial ||
-    permissions.canManageBibliotecaComercial;
+    isSuperAdmin || permissions.canViewDocuments || visibleWorkspaces.length > 0;
 
   useEffect(() => {
-    if (!loading) {
+    // Sem esperar os espaços, quem só tem acesso a um deles seria mandado embora.
+    if (!loading && !loadingWorkspaces) {
       if (!user) {
         router.replace("/login");
       } else if (!canViewAnyLibrary) {
@@ -30,9 +31,9 @@ export default function DocumentsLayout({
         setIsAuthorized(true);
       }
     }
-  }, [user, loading, canViewAnyLibrary, router]);
+  }, [user, loading, loadingWorkspaces, canViewAnyLibrary, router]);
 
-  if (loading || !isAuthorized) {
+  if (loading || loadingWorkspaces || !isAuthorized) {
     return (
       <div className="flex h-[calc(100vh-var(--header-height))] w-full items-center justify-center bg-background">
         <LoadingSpinner />
