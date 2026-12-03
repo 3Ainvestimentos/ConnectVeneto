@@ -8,6 +8,7 @@ import { ManageCollaborators } from '@/components/admin/ManageCollaborators';
 import { AccessManager } from '@/components/admin/AccessManager';
 import { MaintenanceMode } from '@/components/admin/MaintenanceMode';
 import { ManageModules } from '@/components/admin/ManageModules';
+import { ManageDocumentWorkspaces } from '@/components/admin/ManageDocumentWorkspaces';
 import { useAuth } from '@/contexts/AuthContext';
 import { useCanEditStructure } from '@/hooks/useOrgUnits';
 import { useRouter } from 'next/navigation';
@@ -56,6 +57,7 @@ export default function AdminPage() {
                     <TabsTrigger value="collaborators">Colaboradores</TabsTrigger>
                     <TabsTrigger value="permissions">Acessos</TabsTrigger>
                     {isSuperAdmin && <TabsTrigger value="modules">Módulos</TabsTrigger>}
+                    {isSuperAdmin && <TabsTrigger value="workspaces">Espaços da biblioteca</TabsTrigger>}
                     {isSuperAdmin && <TabsTrigger value="maintenance">Configurações</TabsTrigger>}
                 </TabsList>
                 <TabsContent value="collaborators">
@@ -66,6 +68,9 @@ export default function AdminPage() {
                 </TabsContent>
                 <TabsContent value="modules">
                     <ManageModules />
+                </TabsContent>
+                <TabsContent value="workspaces">
+                    <ManageDocumentWorkspaces />
                 </TabsContent>
                 <TabsContent value="maintenance">
                     <MaintenanceMode />

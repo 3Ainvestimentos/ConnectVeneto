@@ -34,6 +34,10 @@ export type DocumentView = {
   userName: string;
   /** E-mail de quem abriu — é por ele que a auditoria cruza com a agenda da pessoa. */
   userEmail?: string;
+  /** Espaço (aba) de onde o material foi aberto; repetido nos trechos para que um
+   *  trecho órfão (abertura fora do período consultado) não perca o espaço. */
+  workspaceId?: string;
+  workspaceLabel?: string;
 };
 
 /** Id que liga a abertura do material aos registros de tempo dela. */
@@ -119,6 +123,8 @@ export function useDocumentViewTime(view: DocumentView | null): void {
         contentType: current.contentType,
         source: current.source,
         segment: current.segment,
+        workspaceId: current.workspaceId ?? null,
+        workspaceLabel: current.workspaceLabel ?? null,
         userEmail: current.userEmail ?? null,
         startedAt: new Date(startedAtMs).toISOString(),
         endedAt: new Date(endedAtMs).toISOString(),

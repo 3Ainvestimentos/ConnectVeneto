@@ -86,11 +86,21 @@ const createPayloadSchema = z.discriminatedUnion('sourceType', [
   linkPayloadSchema,
 ]);
 
-/** Na edição só os metadados mudam — trocar o arquivo é criar outro documento. */
-const updatePayloadSchema = baseFieldsSchema.partial().refine(
-  (value) => Object.keys(value).length > 0,
-  'Nada para atualizar.'
-);
+/**
+ * Na edição mudam os metadados e, opcionalmente, o espaço — trocar o arquivo é
+ * criar outro documento. Mover exige gerir os dois espaços, o de origem e o de
+ * destino (validado abaixo).
+ */
+const updatePayloadSchema = baseFieldsSchema
+  .partial()
+  .extend({
+    workspaceId: z
+      .string()
+      .trim()
+      .regex(WORKSPACE_ID_PATTERN, 'Espaço de trabalho inválido.')
+      .optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, 'Nada para atualizar.');
 
 const normalizeTags = (tags: string[]): string[] => {
   const seen = new Set<string>();
@@ -202,22 +212,26 @@ export async function PATCH(request: Request) {
     }
 
     // Quem edita precisa gerir o espaço onde o documento está.
-    const context = await authorizeDocumentWorkspaceManager(
-      authenticated,
-      workspaceIdOf(snapshot.data() ?? {})
-    );
+    const currentWorkspaceId = workspaceIdOf(snapshot.data() ?? {});
+    const context = await authorizeDocumentWorkspaceManager(authenticated, currentWorkspaceId);
 
-    const { title, description, tags } = parsed.data;
+    const { title, description, tags, workspaceId } = parsed.data;
+    const movingTo = workspaceId && workspaceId !== currentWorkspaceId ? workspaceId : null;
+    // Mover é publicar no destino: a permissão do destino também é exigida.
+    if (movingTo) await authorizeDocumentWorkspaceManager(authenticated, movingTo);
+
     await docRef.update({
       ...(title !== undefined ? { title } : {}),
       ...(description !== undefined ? { description } : {}),
       ...(tags !== undefined ? { tags: normalizeTags(tags) } : {}),
+      ...(movingTo ? { workspaceId: movingTo } : {}),
       updatedAt: new Date().toISOString(),
     });
 
     logSecurityEvent('[api/biblioteca-comercial/documents] documento atualizado', {
       email: context.email,
       documentId: id,
+      ...(movingTo ? { movedFrom: currentWorkspaceId, movedTo: movingTo } : {}),
     });
 
     return NextResponse.json(

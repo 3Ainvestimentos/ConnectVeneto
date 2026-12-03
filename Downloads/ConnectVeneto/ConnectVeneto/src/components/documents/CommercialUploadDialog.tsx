@@ -24,6 +24,7 @@ import {
   type CommercialDocument,
   type CommercialFileType,
 } from "@/config/biblioteca-comercial";
+import { workspaceIdOf, type DocumentWorkspace } from "@/config/document-workspaces";
 import type { ExtractionResult } from "@/lib/document-text-extraction";
 import {
   deleteCommercialFile,
@@ -47,6 +48,8 @@ interface CommercialUploadDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Documento existente → o diálogo entra em modo de edição de metadados. */
   editing?: CommercialDocument | null;
+  /** Espaços em que esta pessoa pode publicar — o destino possível de uma mudança. */
+  manageableWorkspaces?: DocumentWorkspace[];
   onCreate: (draft: CommercialDocumentDraft) => Promise<void>;
   onUpdate: (edit: CommercialDocumentEdit) => Promise<void>;
 }
@@ -74,6 +77,7 @@ export function CommercialUploadDialog({
   open,
   onOpenChange,
   editing,
+  manageableWorkspaces = [],
   onCreate,
   onUpdate,
 }: CommercialUploadDialogProps) {
@@ -99,6 +103,8 @@ export function CommercialUploadDialog({
   const [description, setDescription] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState("");
+  /** Espaço do documento em edição; mudar aqui é mover de aba. */
+  const [workspaceId, setWorkspaceId] = useState<string>("");
 
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [isSaving, setIsSaving] = useState(false);
@@ -111,6 +117,7 @@ export function CommercialUploadDialog({
       setTitle(editing.title);
       setDescription(editing.description);
       setTags(editing.tags);
+      setWorkspaceId(workspaceIdOf(editing));
     } else {
       setMode("source");
       setSourceType("upload");
@@ -264,13 +271,20 @@ export function CommercialUploadDialog({
 
     try {
       if (isEditing && editing) {
+        const movedTo = workspaceId && workspaceId !== workspaceIdOf(editing) ? workspaceId : null;
         await onUpdate({
           id: editing.id,
           title: title.trim(),
           description: description.trim(),
           tags,
+          ...(movedTo ? { workspaceId: movedTo } : {}),
         });
-        toast({ title: "Documento atualizado" });
+        toast({
+          title: movedTo ? "Documento movido" : "Documento atualizado",
+          description: movedTo
+            ? `Agora aparece em ${manageableWorkspaces.find((item) => item.id === movedTo)?.label ?? movedTo}.`
+            : undefined,
+        });
         onOpenChange(false);
         return;
       }
@@ -500,6 +514,29 @@ export function CommercialUploadDialog({
 
         {mode === "review" && (
           <div className="space-y-4">
+            {isEditing && manageableWorkspaces.length > 1 && (
+              <div className="space-y-2">
+                <Label className="font-body">Espaço</Label>
+                <div className="flex flex-wrap gap-2">
+                  {manageableWorkspaces.map((item) => (
+                    <Button
+                      key={item.id}
+                      type="button"
+                      variant={workspaceId === item.id ? "default" : "outline"}
+                      size="sm"
+                      onClick={() => setWorkspaceId(item.id)}
+                      className="font-body"
+                    >
+                      {item.label}
+                    </Button>
+                  ))}
+                </div>
+                <p className="font-body text-xs text-muted-foreground">
+                  Mudar o espaço move o documento de aba. Só aparecem os espaços em que
+                  você pode publicar.
+                </p>
+              </div>
+            )}
             <div className="space-y-2">
               <Label htmlFor="commercial-title" className="font-body">
                 Título

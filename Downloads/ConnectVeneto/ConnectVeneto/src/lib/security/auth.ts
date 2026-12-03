@@ -4,9 +4,11 @@ import { getFirebaseAdminApp } from '@/lib/firebase-admin';
 import { verifyCorporateRequest } from '@/lib/api-auth';
 import {
   COMMERCIAL_WORKSPACE_ID,
+  resolveWorkspaceAccess,
   workspaceGrantKey,
   workspaceManageKey,
 } from '@/config/document-workspaces';
+import { readDocumentWorkspaces } from '@/lib/document-workspaces/server';
 
 const emailSchema = z.string().trim().toLowerCase().email();
 
@@ -202,26 +204,41 @@ export async function canViewInternalDocuments(
 }
 
 /**
- * Autoriza a leitura da Biblioteca Comercial (busca por IA e acervo).
- * Quem gerencia também pode ver — a permissão de gestão implica a de visualização.
+ * Autoriza a leitura da biblioteca por espaços e já devolve quais a pessoa vê.
+ *
+ * Substitui `requireBibliotecaComercialViewer` onde o alcance importa (a busca por
+ * IA): quem só tem `docs-<id>:view` de um espaço novo também é leitor da
+ * biblioteca, mas o acervo que ele recebe é só o dos espaços dele. Uma consulta ao
+ * colaborador serve às duas respostas.
  */
-export async function requireBibliotecaComercialViewer(
+export async function requireDocumentLibraryViewer(
   authorizationHeader: string | null
-): Promise<AuthenticatedRequestContext> {
+): Promise<{ context: AuthenticatedRequestContext; viewableWorkspaceIds: string[] }> {
   const context = await requireCorporateUser(authorizationHeader);
+  const isSuperAdmin = await isSuperAdminEmail(context.email);
 
-  if (await isSuperAdminEmail(context.email)) {
-    return context;
+  const [data, workspaces] = await Promise.all([
+    findCollaboratorData(context),
+    readDocumentWorkspaces(),
+  ]);
+  const permissions = (data?.permissions ?? {}) as Record<string, unknown>;
+  const byWorkspace = (data?.modulePermissions ?? {}) as Record<string, unknown>;
+
+  const viewable = workspaces.filter((workspace) => {
+    const grants = byWorkspace[workspaceGrantKey(workspace.id)];
+    return resolveWorkspaceAccess(workspace, {
+      isSuperAdmin,
+      grants: Array.isArray(grants) ? (grants as string[]) : undefined,
+      legacyView: permissions.canViewBibliotecaComercial === true,
+      legacyManage: permissions.canManageBibliotecaComercial === true,
+    }).canView;
+  });
+
+  if (viewable.length === 0) {
+    throw new Error('FORBIDDEN_BIBLIOTECA_COMERCIAL_VIEWER_REQUIRED');
   }
 
-  if (
-    (await collaboratorHasPermission(context, 'canViewBibliotecaComercial')) ||
-    (await collaboratorHasPermission(context, 'canManageBibliotecaComercial'))
-  ) {
-    return context;
-  }
-
-  throw new Error('FORBIDDEN_BIBLIOTECA_COMERCIAL_VIEWER_REQUIRED');
+  return { context, viewableWorkspaceIds: viewable.map((workspace) => workspace.id) };
 }
 
 /**

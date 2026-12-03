@@ -27,12 +27,15 @@ import {
     formatPreciseDuration,
     isDocumentAuditEvent,
     listUsedDocuments,
+    listUsedWorkspaces,
     summarizeDocumentUsage,
     toDocumentUsageCsv,
+    workspaceLabelOf,
     type DocumentAuditEvent,
 } from '@/lib/document-audit';
 
 const ALL_DOCUMENTS = '__todos__';
+const ALL_WORKSPACES = '__todos_espacos__';
 
 /** Hora local de São Paulo, como o auditor lê na agenda. */
 const formatMoment = (iso: string | null): string => {
@@ -55,6 +58,7 @@ const formatMoment = (iso: string | null): string => {
  */
 export default function DocumentUsagePage() {
     const { dateRange } = useAudit();
+    const [workspaceFilter, setWorkspaceFilter] = useState<string>(ALL_WORKSPACES);
     const [documentFilter, setDocumentFilter] = useState<string>(ALL_DOCUMENTS);
     const [search, setSearch] = useState('');
 
@@ -79,11 +83,24 @@ export default function DocumentUsagePage() {
         return buildDocumentUsageRows(relevant);
     }, [events]);
 
-    const documents = useMemo(() => listUsedDocuments(allRows), [allRows]);
+    const workspaces = useMemo(() => listUsedWorkspaces(allRows), [allRows]);
+
+    // A lista de materiais segue o espaço escolhido: filtrar por aba e por material
+    // de outra aba devolveria sempre vazio.
+    const documents = useMemo(
+        () =>
+            listUsedDocuments(
+                workspaceFilter === ALL_WORKSPACES
+                    ? allRows
+                    : allRows.filter((row) => row.workspaceId === workspaceFilter)
+            ),
+        [allRows, workspaceFilter]
+    );
 
     const rows = useMemo(() => {
         const term = search.trim().toLowerCase();
         return allRows.filter((row) => {
+            if (workspaceFilter !== ALL_WORKSPACES && row.workspaceId !== workspaceFilter) return false;
             if (documentFilter !== ALL_DOCUMENTS && row.documentId !== documentFilter) return false;
             if (!term) return true;
             return (
@@ -92,7 +109,7 @@ export default function DocumentUsagePage() {
                 row.documentName.toLowerCase().includes(term)
             );
         });
-    }, [allRows, documentFilter, search]);
+    }, [allRows, workspaceFilter, documentFilter, search]);
 
     const totals = useMemo(() => summarizeDocumentUsage(rows), [rows]);
 
@@ -190,6 +207,23 @@ export default function DocumentUsagePage() {
                             <CardDescription>Da mais recente para a mais antiga.</CardDescription>
                         </div>
                         <div className="flex flex-col gap-2 sm:flex-row">
+                            <Select
+                                value={workspaceFilter}
+                                onValueChange={(value) => {
+                                    setWorkspaceFilter(value);
+                                    setDocumentFilter(ALL_DOCUMENTS);
+                                }}
+                            >
+                                <SelectTrigger className="w-full sm:w-[220px]">
+                                    <SelectValue placeholder="Todos os espaços" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value={ALL_WORKSPACES}>Todos os espaços</SelectItem>
+                                    {workspaces.map((item) => (
+                                        <SelectItem key={item.id} value={item.id}>{item.name}</SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
                             <Select value={documentFilter} onValueChange={setDocumentFilter}>
                                 <SelectTrigger className="w-full sm:w-[280px]">
                                     <SelectValue placeholder="Todos os materiais" />
@@ -236,6 +270,7 @@ export default function DocumentUsagePage() {
                                 <TableHeader>
                                     <TableRow>
                                         <TableHead>Pessoa</TableHead>
+                                        <TableHead>Espaço</TableHead>
                                         <TableHead>Material</TableHead>
                                         <TableHead>Abertura</TableHead>
                                         <TableHead>Última presença</TableHead>
@@ -250,6 +285,9 @@ export default function DocumentUsagePage() {
                                             <TableCell>
                                                 <div className="font-medium">{row.userName}</div>
                                                 <div className="text-xs text-muted-foreground">{row.userEmail || '—'}</div>
+                                            </TableCell>
+                                            <TableCell className="whitespace-nowrap text-sm text-muted-foreground">
+                                                {workspaceLabelOf(row)}
                                             </TableCell>
                                             <TableCell className="max-w-[260px]">
                                                 <div className="truncate font-medium" title={row.documentName}>

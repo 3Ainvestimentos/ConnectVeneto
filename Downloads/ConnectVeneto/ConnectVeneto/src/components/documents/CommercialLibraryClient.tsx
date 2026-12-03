@@ -43,6 +43,7 @@ import {
   DOCUMENT_OPEN_EVENT,
   type DocumentOpenMode,
 } from "@/lib/document-audit";
+import { useVisibleDocumentWorkspaces } from "@/hooks/useDocumentWorkspaces";
 import type { DocumentWorkspace } from "@/config/document-workspaces";
 import type { CommercialDocument } from "@/config/biblioteca-comercial";
 import { CommercialDocumentCard } from "@/components/documents/CommercialDocumentCard";
@@ -77,6 +78,13 @@ export default function CommercialLibraryClient({
   const { documents, loading, createDocument, updateDocument, deleteDocument } =
     useCommercialDocuments(workspace.id);
   const { isFavorite, toggleFavorite } = useDocumentFavorites();
+  const { items: visibleWorkspaces } = useVisibleDocumentWorkspaces();
+
+  /** Destinos possíveis ao mover um documento: onde esta pessoa pode publicar. */
+  const manageableWorkspaces = useMemo(
+    () => visibleWorkspaces.filter((item) => item.canManage).map((item) => item.workspace),
+    [visibleWorkspaces]
+  );
 
   const [query, setQuery] = useState("");
   const [previewDocument, setPreviewDocument] = useState<UnifiedDocument | null>(null);
@@ -99,7 +107,11 @@ export default function CommercialLibraryClient({
     [commercialUnified, internalDocuments]
   );
 
-  const { results, isSearching, isRanked, error } = useDocumentSearch(searchableDocuments, query);
+  const { results, isSearching, isRanked, error } = useDocumentSearch(
+    searchableDocuments,
+    query,
+    workspace.id
+  );
 
   const isSearchActive = query.trim().length >= 2;
   const displayedDocuments = isSearchActive ? results : commercialUnified;
@@ -139,6 +151,8 @@ export default function CommercialLibraryClient({
       userId: getCollaboratorUserId(currentUserCollab),
       userName: currentUserCollab.name,
       userEmail: currentUserCollab.email ?? user.email ?? undefined,
+      workspaceId: workspace.id,
+      workspaceLabel: workspace.label,
     };
     void addDocumentToCollection("audit_logs", {
       eventType: DOCUMENT_OPEN_EVENT,
@@ -358,6 +372,7 @@ export default function CommercialLibraryClient({
           if (!open) setEditingDocument(null);
         }}
         editing={editingDocument}
+        manageableWorkspaces={manageableWorkspaces}
         onCreate={createDocument}
         onUpdate={updateDocument}
       />

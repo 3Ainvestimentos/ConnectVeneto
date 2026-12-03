@@ -26,7 +26,9 @@ type SearchState = {
  */
 export function useDocumentSearch(
   documents: UnifiedDocument[],
-  query: string
+  query: string,
+  /** Espaço de onde se busca: a IA ranqueia só o acervo dessa aba (mais os internos). */
+  workspaceId?: string
 ): SearchState {
   const [rankedKeys, setRankedKeys] = useState<string[] | null>(null);
   const [isSearching, setIsSearching] = useState(false);
@@ -61,7 +63,10 @@ export function useDocumentSearch(
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ query: trimmedQuery }),
+          body: JSON.stringify({
+            query: trimmedQuery,
+            ...(workspaceId ? { workspaceId } : {}),
+          }),
         });
 
         const payload = (await response.json().catch(() => null)) as
@@ -89,7 +94,7 @@ export function useDocumentSearch(
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [trimmedQuery]);
+  }, [trimmedQuery, workspaceId]);
 
   if (trimmedQuery.length < MIN_QUERY_LENGTH) {
     return { results: documents, isSearching: false, isRanked: false, error: null };
