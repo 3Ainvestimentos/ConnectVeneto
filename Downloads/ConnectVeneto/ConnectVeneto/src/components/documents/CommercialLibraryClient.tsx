@@ -366,6 +366,7 @@ export default function CommercialLibraryClient({
       />
 
       <CommercialUploadDialog
+        workspace={workspace}
         open={uploadOpen}
         onOpenChange={(open) => {
           setUploadOpen(open);

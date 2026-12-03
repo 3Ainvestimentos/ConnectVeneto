@@ -18,6 +18,7 @@ const workspace = (overrides: Partial<DocumentWorkspace> = {}): DocumentWorkspac
   order: 20,
   active: true,
   accessMode: 'explicit',
+  uploadMode: 'assistant',
   ...overrides,
 });
 
@@ -31,6 +32,18 @@ test('o seed embutido traz a Biblioteca Comercial aberta a todos', () => {
     accessMode: 'all',
     active: true,
   });
+});
+
+test('espaço gravado antes do modo de publicação continua no assistente', () => {
+  const [parsed] = parseDocumentWorkspaces([{ id: 'juridico', label: 'Jurídico' }]);
+  expect(parsed.uploadMode).toBe('assistant');
+});
+
+test('o espaço sem assistente guarda o modo simples', () => {
+  const [parsed] = parseDocumentWorkspaces([
+    { id: 'wealth-planning', label: 'Wealth Planning', uploadMode: 'simple' },
+  ]);
+  expect(parsed.uploadMode).toBe('simple');
 });
 
 test('documento quebrado no banco é ignorado, não derruba as abas', () => {
