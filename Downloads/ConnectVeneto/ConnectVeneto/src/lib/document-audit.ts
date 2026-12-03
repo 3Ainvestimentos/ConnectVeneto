@@ -14,6 +14,8 @@
  * sem imports de Firebase e sem React.
  */
 
+import { COMMERCIAL_WORKSPACE_ID, workspaceIdOf } from '@/config/document-workspaces';
+
 /** Abertura de um material. O nome do evento é histórico (antes só havia download). */
 export const DOCUMENT_OPEN_EVENT = 'document_download';
 
@@ -101,6 +103,11 @@ export interface DocumentUsageRow {
   documentId: string;
   documentName: string;
   contentType: string;
+  /** Espaço (aba) de onde o material foi aberto. Registro antigo, sem o campo,
+   *  é do espaço comercial — antes dos espaços, toda a biblioteca era ele. */
+  workspaceId: string;
+  /** Rótulo gravado junto do evento; vazio quando o registro é anterior aos espaços. */
+  workspaceLabel: string;
   openMode: DocumentOpenMode | null;
   /** Momento exato da abertura (ISO). */
   openedAt: string;
@@ -160,6 +167,8 @@ export function buildDocumentUsageRows(events: DocumentAuditEvent[]): DocumentUs
       documentId: details.documentId || details.contentId || '',
       documentName: details.documentName || details.contentTitle || 'Material não identificado',
       contentType: details.contentType || '',
+      workspaceId: workspaceIdOf(details),
+      workspaceLabel: details.workspaceLabel || '',
       openMode: details.openMode ?? null,
       openedAt: event.timestamp,
       lastSeenAt: null,
@@ -179,6 +188,9 @@ export function buildDocumentUsageRows(events: DocumentAuditEvent[]): DocumentUs
     row.openedAt = event.timestamp;
     if (event.details?.openMode) row.openMode = event.details.openMode;
     if (event.details?.userEmail) row.userEmail = event.details.userEmail;
+    // A abertura é a fonte mais confiável do espaço: ela sabe de qual aba partiu.
+    row.workspaceId = workspaceIdOf(event.details ?? {});
+    if (event.details?.workspaceLabel) row.workspaceLabel = event.details.workspaceLabel;
   }
 
   for (const event of events.filter((item) => item.eventType === DOCUMENT_VIEW_TIME_EVENT)) {
@@ -215,6 +227,27 @@ export function listUsedDocuments(rows: DocumentUsageRow[]): { id: string; name:
     .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 }
 
+/**
+ * Nome do espaço para exibir. Registro anterior aos espaços não traz rótulo: cai
+ * no nome histórico da aba, que é de onde ele veio.
+ */
+export const workspaceLabelOf = (row: Pick<DocumentUsageRow, 'workspaceId' | 'workspaceLabel'>): string => {
+  if (row.workspaceLabel) return row.workspaceLabel;
+  return row.workspaceId === COMMERCIAL_WORKSPACE_ID ? 'Biblioteca Comercial' : row.workspaceId;
+};
+
+/** Espaços distintos presentes nas linhas, para o filtro do painel. */
+export function listUsedWorkspaces(rows: DocumentUsageRow[]): { id: string; name: string }[] {
+  const byId = new Map<string, string>();
+  for (const row of rows) {
+    // Um rótulo que apareça depois (espaço renomeado) não sobrescreve o primeiro.
+    if (!byId.has(row.workspaceId)) byId.set(row.workspaceId, workspaceLabelOf(row));
+  }
+  return [...byId.entries()]
+    .map(([id, name]) => ({ id, name }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+}
+
 /** Totais do período, para os cartões do topo do painel. */
 export function summarizeDocumentUsage(rows: DocumentUsageRow[]) {
   const people = new Set<string>();
@@ -234,6 +267,7 @@ export function toDocumentUsageCsv(rows: DocumentUsageRow[]) {
     Colaborador: row.userName,
     'E-mail': row.userEmail,
     'ID Vêneto': row.userId ?? '',
+    Espaço: workspaceLabelOf(row),
     Material: row.documentName,
     'ID do material': row.documentId,
     Formato: row.contentType,

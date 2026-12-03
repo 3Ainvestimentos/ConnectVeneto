@@ -13,6 +13,7 @@ import {
   useVisibleDocumentWorkspaces,
   type VisibleWorkspace,
 } from "@/hooks/useDocumentWorkspaces";
+import { getWorkspaceIcon } from "@/components/documents/workspace-icon";
 
 /** Aba do repositório interno — acervo fixo, fora dos espaços. */
 const INTERNAL_TAB = "internos";
@@ -70,11 +71,15 @@ export default function DocumentsPage() {
         // O primeiro espaço abre por padrão: é a tela de uso durante a reunião.
         <Tabs defaultValue={visibleWorkspaces[0]?.workspace.id ?? INTERNAL_TAB}>
           <TabsList className="font-body">
-            {visibleWorkspaces.map(({ workspace }) => (
-              <TabsTrigger key={workspace.id} value={workspace.id}>
-                {workspace.label}
-              </TabsTrigger>
-            ))}
+            {visibleWorkspaces.map(({ workspace }) => {
+              const Icon = getWorkspaceIcon(workspace.icon);
+              return (
+                <TabsTrigger key={workspace.id} value={workspace.id} className="gap-1.5">
+                  <Icon className="h-4 w-4" />
+                  {workspace.label}
+                </TabsTrigger>
+              );
+            })}
             {canViewInternal && <TabsTrigger value={INTERNAL_TAB}>Documentos internos</TabsTrigger>}
           </TabsList>
           {visibleWorkspaces.map((item) => (

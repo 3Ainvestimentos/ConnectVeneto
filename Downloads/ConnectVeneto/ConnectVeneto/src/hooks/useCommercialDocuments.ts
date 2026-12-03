@@ -29,6 +29,8 @@ export type CommercialDocumentEdit = {
   title: string;
   description: string;
   tags: string[];
+  /** Mover para outro espaço; exige gerir o de origem e o de destino. */
+  workspaceId?: string;
 };
 
 const API_PATH = '/api/biblioteca-comercial/documents';

@@ -4,12 +4,13 @@ import { z } from 'zod';
 import {
   canViewInternalDocuments,
   logSecurityEvent,
-  requireBibliotecaComercialViewer,
+  requireDocumentLibraryViewer,
   securityErrorResponse,
 } from '@/lib/security';
 import { getFirebaseAdminApp } from '@/lib/firebase-admin';
 import { completeWithJsonSchema } from '@/lib/openai';
 import { COMMERCIAL_DOCUMENTS_COLLECTION, type CommercialDocument } from '@/config/biblioteca-comercial';
+import { WORKSPACE_ID_PATTERN, workspaceIdOf } from '@/config/document-workspaces';
 import { toUnifiedFromCommercial, toUnifiedFromInternal } from '@/lib/document-search';
 import { venetoRepositoryDocuments } from '@/config/veneto-documentos';
 import { mergeStaticAndFirestoreDocuments } from '@/lib/document-repository-utils';
@@ -19,6 +20,8 @@ const MAX_RESULTS = 12;
 
 const payloadSchema = z.object({
   query: z.string().trim().min(2, 'Digite ao menos 2 caracteres.').max(300),
+  /** Aba de onde a pessoa está buscando; ausente, a busca cobre todos os espaços dela. */
+  workspaceId: z.string().trim().regex(WORKSPACE_ID_PATTERN).optional(),
 });
 
 const responseSchema = {
@@ -74,7 +77,9 @@ const buildSystemPrompt = (catalog: CatalogEntry[]): string =>
  */
 export async function POST(request: Request) {
   try {
-    const context = await requireBibliotecaComercialViewer(request.headers.get('Authorization'));
+    const { context, viewableWorkspaceIds } = await requireDocumentLibraryViewer(
+      request.headers.get('Authorization')
+    );
 
     const rawBody = await request.json().catch(() => null);
     const parsed = payloadSchema.safeParse(rawBody);
@@ -95,9 +100,20 @@ export async function POST(request: Request) {
       includeInternal ? db.collection('documents').get() : Promise.resolve(null),
     ]);
 
-    const commercialDocuments = commercialSnapshot.docs.map(
-      (doc) => ({ id: doc.id, ...doc.data() }) as CommercialDocument
+    /**
+     * O catálogo cobre só os espaços que esta pessoa vê e, quando ela busca de dentro
+     * de uma aba, apenas o acervo daquela aba: o ranking não gasta vaga com material
+     * que ela não veria na tela.
+     */
+    const allowedWorkspaceIds = new Set(
+      parsed.data.workspaceId && viewableWorkspaceIds.includes(parsed.data.workspaceId)
+        ? [parsed.data.workspaceId]
+        : viewableWorkspaceIds
     );
+
+    const commercialDocuments = commercialSnapshot.docs
+      .map((doc) => ({ id: doc.id, ...doc.data() }) as CommercialDocument)
+      .filter((document) => allowedWorkspaceIds.has(workspaceIdOf(document)));
 
     const internalDocuments = includeInternal
       ? mergeStaticAndFirestoreDocuments(
@@ -150,6 +166,7 @@ export async function POST(request: Request) {
         details: {
           term: parsed.data.query,
           source: 'biblioteca_comercial_ia',
+          workspaceId: parsed.data.workspaceId ?? null,
           resultsCount: keys.length,
           hasResults: keys.length > 0,
           catalogSize: catalog.length,

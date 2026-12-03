@@ -13,7 +13,16 @@ import { hasPerPersonAccess, isEmbeddedModule, moduleViewKey, resolveModuleAcces
 import { toast } from '@/hooks/use-toast';
 import { useAccessActions } from '@/hooks/useAccessProfiles';
 import { useHubModules } from '@/hooks/useHubModules';
+import { useDocumentWorkspaces } from '@/hooks/useDocumentWorkspaces';
 import { useOrgUnits } from '@/hooks/useOrgUnits';
+import {
+  COMMERCIAL_WORKSPACE_ID,
+  resolveWorkspaceAccess,
+  workspaceGrantKey,
+  workspaceManageKey,
+  workspaceViewKey,
+  type DocumentWorkspace,
+} from '@/config/document-workspaces';
 import { DEFAULT_PERMISSIONS, PERMISSION_GROUPS, SYSTEM_PERMISSION_KEYS, type PermissionKey } from '@/lib/access/catalog';
 import { unitPathLabel } from '@/lib/hub/org-units';
 import { cn } from '@/lib/utils';
@@ -32,6 +41,8 @@ type ModuleValue = string[] | null; // null = sem registro (padrão do módulo)
 interface Draft {
   permissions: Record<PermissionKey, boolean>;
   modules: Record<string, ModuleValue>;
+  /** Espaços da biblioteca, pela mesma mecânica — a chave é `docs-<id>`. */
+  workspaces: Record<string, ModuleValue>;
 }
 
 function useAccessModules(): HubModule[] {
@@ -39,9 +50,12 @@ function useAccessModules(): HubModule[] {
   return useMemo(() => modules.filter((m) => m.enabled && hasPerPersonAccess(m) && !SHARED_ACCESS_MODULES.has(m.id)), [modules]);
 }
 
-const draftOf = (c: Collaborator, modules: HubModule[]): Draft => ({
+const draftOf = (c: Collaborator, modules: HubModule[], workspaces: DocumentWorkspace[]): Draft => ({
   permissions: { ...DEFAULT_PERMISSIONS, ...(c.permissions ?? {}) } as Record<PermissionKey, boolean>,
   modules: Object.fromEntries(modules.map((m) => [m.id, c.modulePermissions?.[m.id] ?? null])),
+  workspaces: Object.fromEntries(
+    workspaces.map((w) => [w.id, c.modulePermissions?.[workspaceGrantKey(w.id)] ?? null]),
+  ),
 });
 
 const sameList = (a: ModuleValue, b: ModuleValue) => (a === null || b === null ? a === b : [...a].sort().join('|') === [...b].sort().join('|'));
@@ -95,23 +109,102 @@ function ModuleCard({ mod, value, onChange }: { mod: HubModule; value: ModuleVal
   );
 }
 
+/**
+ * Uma aba da biblioteca de documentos. Mesma mecânica dos módulos, com dois níveis:
+ * ver o acervo e publicar nele. No espaço comercial as permissões antigas
+ * ("Biblioteca Comercial" e "Curar Biblioteca Comercial") continuam valendo — por
+ * isso o cartão lê o rascunho inteiro, para dizer a verdade enquanto se edita.
+ */
+function WorkspaceCard({
+  workspace,
+  value,
+  legacyView,
+  legacyManage,
+  onChange,
+}: {
+  workspace: DocumentWorkspace;
+  value: ModuleValue;
+  legacyView: boolean;
+  legacyManage: boolean;
+  onChange: (v: ModuleValue) => void;
+}) {
+  const access = resolveWorkspaceAccess(workspace, {
+    grants: value ?? undefined,
+    legacyView,
+    legacyManage,
+  });
+  const viewKey = workspaceViewKey(workspace.id);
+  const manageKey = workspaceManageKey(workspace.id);
+  const byLegacy = workspace.id === COMMERCIAL_WORKSPACE_ID && (legacyView || legacyManage);
+
+  const toggle = (on: boolean) => {
+    if (!on) return onChange([]);
+    onChange(workspace.accessMode === 'all' ? null : [viewKey]);
+  };
+  const toggleManage = () => {
+    const list = new Set(value ?? [viewKey]);
+    list.add(viewKey);
+    if (list.has(manageKey)) list.delete(manageKey);
+    else list.add(manageKey);
+    onChange([...list]);
+  };
+
+  return (
+    <div className={cn('grid gap-2 rounded-lg border p-3', access.canView ? 'bg-card' : 'bg-muted/30')}>
+      <div className="flex items-center justify-between gap-3">
+        <span className="min-w-0">
+          <span className="block font-medium">{workspace.label}</span>
+          <span className="block text-xs text-muted-foreground">
+            {access.canView ? 'Vê o acervo' : 'Não vê a aba'}
+            {workspace.accessMode === 'all' && value === null ? ' (padrão: todos veem)' : ''}
+            {!workspace.active ? ' · aba desativada' : ''}
+          </span>
+        </span>
+        <Switch checked={access.canView} onCheckedChange={toggle} aria-label={`Acesso a ${workspace.label}`} />
+      </div>
+      {access.canView && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            aria-pressed={access.canManage}
+            onClick={toggleManage}
+            className={cn(
+              'rounded-full border px-2.5 py-1 text-xs font-medium transition-colors',
+              access.canManage ? 'border-primary bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted',
+            )}
+          >
+            Publicar e editar
+          </button>
+          {byLegacy && (
+            <span className="text-xs text-muted-foreground">
+              {legacyManage ? 'Cura pela permissão antiga' : 'Vê pela permissão antiga'}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function PersonEditor({ person, people, onBack }: { person: Collaborator; people: Collaborator[]; onBack: () => void }) {
   const { isSuperAdmin } = useAuth();
   const { byId: units } = useOrgUnits();
   const modules = useAccessModules();
+  const { workspaces } = useDocumentWorkspaces();
   const { setPersonAccess } = useAccessActions();
-  const original = useMemo(() => draftOf(person, modules), [person, modules]);
+  const original = useMemo(() => draftOf(person, modules, workspaces), [person, modules, workspaces]);
   const [draft, setDraft] = useState<Draft>(original);
   const [saving, setSaving] = useState(false);
 
   const changedPerms = (Object.keys(draft.permissions) as PermissionKey[]).filter((k) => draft.permissions[k] !== original.permissions[k]);
   const changedMods = Object.keys(draft.modules).filter((id) => !sameList(draft.modules[id], original.modules[id]));
-  const changes = changedPerms.length + changedMods.length;
+  const changedSpaces = Object.keys(draft.workspaces).filter((id) => !sameList(draft.workspaces[id], original.workspaces[id]));
+  const changes = changedPerms.length + changedMods.length + changedSpaces.length;
 
   const copyFrom = (id: string) => {
     const other = people.find((c) => c.id === id);
     if (!other) return;
-    const next = draftOf(other, modules);
+    const next = draftOf(other, modules, workspaces);
     // Acesso ao sistema não é copiado por quem não é super admin.
     if (!isSuperAdmin) for (const k of SYSTEM_PERMISSION_KEYS) next.permissions[k] = draft.permissions[k];
     setDraft(next);
@@ -121,9 +214,14 @@ function PersonEditor({ person, people, onBack }: { person: Collaborator; people
   const save = async () => {
     setSaving(true);
     try {
+      // Módulos e espaços dividem o mesmo mapa `modulePermissions`, com chaves distintas.
+      const moduleEntries = [
+        ...changedMods.map((id) => [id, draft.modules[id]] as const),
+        ...changedSpaces.map((id) => [workspaceGrantKey(id), draft.workspaces[id]] as const),
+      ];
       await setPersonAccess(person.id, {
         ...(changedPerms.length ? { permissions: Object.fromEntries(changedPerms.map((k) => [k, draft.permissions[k]])) } : {}),
-        ...(changedMods.length ? { modulePermissions: Object.fromEntries(changedMods.map((id) => [id, draft.modules[id]])) } : {}),
+        ...(moduleEntries.length ? { modulePermissions: Object.fromEntries(moduleEntries) } : {}),
       });
       toast({ title: 'Acesso salvo', description: `${changes} ${changes === 1 ? 'alteração' : 'alterações'} para ${person.name}.` });
     } catch (e) {
@@ -202,6 +300,31 @@ function PersonEditor({ person, people, onBack }: { person: Collaborator; people
           ))}
         </div>
       </section>
+
+      {workspaces.length > 0 && (
+        <section className="grid gap-2 rounded-xl border bg-card p-4">
+          <div>
+            <h3 className="font-semibold">Espaços da biblioteca</h3>
+            <p className="text-sm text-muted-foreground">
+              As abas de Documentos. “Publicar e editar” é quem cuida do acervo daquela aba.
+              Separar espaços organiza a visão, não guarda segredo: quem tem o link do arquivo
+              abre mesmo sem ver a aba.
+            </p>
+          </div>
+          <div className="grid gap-2 md:grid-cols-2">
+            {workspaces.map((w) => (
+              <WorkspaceCard
+                key={w.id}
+                workspace={w}
+                value={draft.workspaces[w.id] ?? null}
+                legacyView={draft.permissions.canViewBibliotecaComercial}
+                legacyManage={draft.permissions.canManageBibliotecaComercial}
+                onChange={(v) => setDraft((d) => ({ ...d, workspaces: { ...d.workspaces, [w.id]: v } }))}
+              />
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-end gap-2 rounded-xl border bg-card/95 p-3 shadow-lg backdrop-blur">
         <span className="mr-auto text-sm text-muted-foreground">{changes ? `${changes} ${changes === 1 ? 'alteração' : 'alterações'} não salvas` : 'Nada alterado'}</span>

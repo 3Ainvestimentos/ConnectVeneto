@@ -2,8 +2,10 @@ import {
   buildDocumentUsageRows,
   formatPreciseDuration,
   listUsedDocuments,
+  listUsedWorkspaces,
   summarizeDocumentUsage,
   toDocumentUsageCsv,
+  workspaceLabelOf,
   type DocumentAuditEvent,
 } from '@/lib/document-audit';
 
@@ -171,4 +173,82 @@ test('duração sai legível para auditoria', () => {
   expect(formatPreciseDuration(45)).toBe('45s');
   expect(formatPreciseDuration(90)).toBe('1:30');
   expect(formatPreciseDuration(3725)).toBe('1:02:05');
+});
+
+/* ----------------------------- espaços de trabalho ----------------------------- */
+
+test('a linha herda o espaço gravado na abertura', () => {
+  const rows = buildDocumentUsageRows([
+    open('a', 'view-1', '2026-12-03T13:00:00.000Z', {
+      workspaceId: 'juridico',
+      workspaceLabel: 'Jurídico',
+    }),
+    segment('b', 'view-1', '2026-12-03T13:00:00.000Z', '2026-12-03T13:05:00.000Z', 300, 300),
+  ]);
+
+  expect(rows[0]).toMatchObject({ workspaceId: 'juridico', workspaceLabel: 'Jurídico' });
+  expect(workspaceLabelOf(rows[0])).toBe('Jurídico');
+});
+
+test('registro anterior aos espaços conta como Biblioteca Comercial', () => {
+  const rows = buildDocumentUsageRows([open('a', 'view-1', '2026-12-03T13:00:00.000Z')]);
+
+  expect(rows[0].workspaceId).toBe('comercial');
+  expect(rows[0].workspaceLabel).toBe('');
+  expect(workspaceLabelOf(rows[0])).toBe('Biblioteca Comercial');
+});
+
+test('trecho órfão guarda o espaço do próprio trecho', () => {
+  const orphan: DocumentAuditEvent = {
+    id: 'b',
+    eventType: 'document_view_time',
+    userId: 'VCS5',
+    userName: 'Victor Santos',
+    timestamp: '2026-12-03T13:05:00.000Z',
+    details: {
+      viewId: 'view-fora-do-periodo',
+      documentId: 'doc-1',
+      documentName: 'Simuladores Distress Test',
+      source: 'biblioteca_comercial',
+      workspaceId: 'juridico',
+      workspaceLabel: 'Jurídico',
+      startedAt: '2026-12-03T13:00:00.000Z',
+      endedAt: '2026-12-03T13:05:00.000Z',
+      durationSeconds: 300,
+      openSeconds: 300,
+    },
+  };
+
+  const rows = buildDocumentUsageRows([orphan]);
+  expect(rows[0]).toMatchObject({ workspaceId: 'juridico', timeTracked: true });
+});
+
+test('o filtro lista os espaços distintos em ordem alfabética', () => {
+  const rows = buildDocumentUsageRows([
+    open('a', 'view-1', '2026-12-03T13:00:00.000Z', {
+      workspaceId: 'juridico',
+      workspaceLabel: 'Jurídico',
+    }),
+    open('b', 'view-2', '2026-12-03T14:00:00.000Z'),
+    open('c', 'view-3', '2026-12-03T15:00:00.000Z', {
+      workspaceId: 'juridico',
+      workspaceLabel: 'Jurídico',
+    }),
+  ]);
+
+  expect(listUsedWorkspaces(rows)).toEqual([
+    { id: 'comercial', name: 'Biblioteca Comercial' },
+    { id: 'juridico', name: 'Jurídico' },
+  ]);
+});
+
+test('o CSV exportado traz o espaço de cada abertura', () => {
+  const rows = buildDocumentUsageRows([
+    open('a', 'view-1', '2026-12-03T13:00:00.000Z', {
+      workspaceId: 'juridico',
+      workspaceLabel: 'Jurídico',
+    }),
+  ]);
+
+  expect(toDocumentUsageCsv(rows)[0]['Espaço']).toBe('Jurídico');
 });
