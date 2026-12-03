@@ -17,29 +17,41 @@ const view: DocumentView = {
   segment: "commercial",
   userId: "VCS5",
   userName: "Victor Santos",
+  userEmail: "victor.santos@venetomfo.com.br",
 };
 
 let visibility: DocumentVisibilityState = "visible";
+let hasFocus = true;
+
 const setVisibility = (state: DocumentVisibilityState) => {
   visibility = state;
   document.dispatchEvent(new Event("visibilitychange"));
 };
 
+const setFocus = (focused: boolean) => {
+  hasFocus = focused;
+  window.dispatchEvent(new Event(focused ? "focus" : "blur"));
+};
+
 beforeAll(() => {
   Object.defineProperty(document, "visibilityState", { configurable: true, get: () => visibility });
+  document.hasFocus = () => hasFocus;
 });
 
 beforeEach(() => {
   jest.useFakeTimers();
   addMock.mockClear();
   visibility = "visible";
+  hasFocus = true;
 });
 
 afterEach(() => jest.useRealTimers());
 
-const durations = () => addMock.mock.calls.map(([, data]) => data.details.durationSeconds);
+const detailsOf = () => addMock.mock.calls.map(([, data]) => data.details);
+const focusSeconds = () => detailsOf().map((d) => d.durationSeconds);
+const openSeconds = () => detailsOf().map((d) => d.openSeconds);
 
-test("grava o tempo com o documento aberto ao fechar", () => {
+test("grava tempo em foco, tempo aberto e os horários do trecho ao fechar", () => {
   const { rerender } = renderHook(({ v }) => useDocumentViewTime(v), {
     initialProps: { v: view as DocumentView | null },
   });
@@ -53,8 +65,15 @@ test("grava o tempo com o documento aberto ao fechar", () => {
   const [collection, data] = addMock.mock.calls[0];
   expect(collection).toBe("audit_logs");
   expect(data.eventType).toBe("document_view_time");
-  expect(data.details).toMatchObject({ viewId: "view-1", documentId: "doc-1", endReason: "closed" });
-  expect(data.details.durationSeconds).toBe(60);
+  expect(data.details).toMatchObject({
+    viewId: "view-1",
+    documentId: "doc-1",
+    userEmail: "victor.santos@venetomfo.com.br",
+    endReason: "closed",
+    durationSeconds: 60,
+    openSeconds: 60,
+  });
+  expect(Date.parse(data.details.startedAt)).toBeLessThan(Date.parse(data.details.endedAt));
 });
 
 test("não conta o tempo com a aba escondida e continua ao voltar", () => {
@@ -64,26 +83,43 @@ test("não conta o tempo com a aba escondida e continua ao voltar", () => {
 
   act(() => jest.advanceTimersByTime(30_000));
   act(() => setVisibility("hidden"));
-  act(() => jest.advanceTimersByTime(10 * 60_000));
+  act(() => jest.advanceTimersByTime(5 * 60_000));
   act(() => setVisibility("visible"));
   act(() => jest.advanceTimersByTime(20_000));
   rerender({ v: null });
 
-  expect(durations()).toEqual([30, 20]);
-  expect(addMock.mock.calls.map(([, d]) => d.details.endReason)).toEqual(["hidden", "closed"]);
+  expect(focusSeconds()).toEqual([30, 20]);
+  expect(detailsOf().map((d) => d.endReason)).toEqual(["hidden", "closed"]);
 });
 
-test("para de contar depois de 30 min sem atividade", () => {
+test("janela aberta mas sem foco conta como tempo aberto, não como tempo em foco", () => {
   const { rerender } = renderHook(({ v }) => useDocumentViewTime(v), {
     initialProps: { v: view as DocumentView | null },
   });
 
-  act(() => jest.advanceTimersByTime(2 * 60 * 60_000));
+  act(() => jest.advanceTimersByTime(20_000));
+  act(() => setFocus(false));
+  act(() => jest.advanceTimersByTime(60_000));
+  act(() => setFocus(true));
+  act(() => jest.advanceTimersByTime(10_000));
   rerender({ v: null });
 
-  const [seconds] = durations();
-  expect(seconds).toBeGreaterThanOrEqual(30 * 60);
-  expect(seconds).toBeLessThanOrEqual(30 * 60 + 10);
+  expect(focusSeconds()).toEqual([30]);
+  expect(openSeconds()).toEqual([90]);
+});
+
+test("sessão longa vira trechos parciais, para o registro não se perder", () => {
+  const { rerender } = renderHook(({ v }) => useDocumentViewTime(v), {
+    initialProps: { v: view as DocumentView | null },
+  });
+
+  act(() => jest.advanceTimersByTime(25 * 60_000));
+  rerender({ v: null });
+
+  const reasons = detailsOf().map((d) => d.endReason);
+  expect(reasons.filter((reason) => reason === "partial")).toHaveLength(2);
+  expect(reasons[reasons.length - 1]).toBe("closed");
+  expect(focusSeconds().reduce((total, seconds) => total + seconds, 0)).toBe(25 * 60);
 });
 
 test("abrir e fechar na hora não grava nada", () => {

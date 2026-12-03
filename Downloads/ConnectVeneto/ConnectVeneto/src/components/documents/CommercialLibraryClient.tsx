@@ -38,6 +38,11 @@ import {
   useDocumentViewTime,
   type DocumentView,
 } from "@/hooks/useDocumentViewTime";
+import {
+  DOCUMENT_AUDIT_SOURCE,
+  DOCUMENT_OPEN_EVENT,
+  type DocumentOpenMode,
+} from "@/lib/document-audit";
 import type { CommercialDocument } from "@/config/biblioteca-comercial";
 import { CommercialDocumentCard } from "@/components/documents/CommercialDocumentCard";
 import { CommercialUploadDialog } from "@/components/documents/CommercialUploadDialog";
@@ -93,8 +98,29 @@ export default function CommercialLibraryClient({
   const isSearchActive = query.trim().length >= 2;
   const displayedDocuments = isSearchActive ? results : commercialUnified;
 
-  /** Registra a abertura; devolve a abertura para medir o tempo no visualizador. */
-  const logAccess = (document: UnifiedDocument): DocumentView | null => {
+  /**
+   * Onde o material vai abrir. A auditoria registra isso junto da abertura porque é
+   * o que explica quais aberturas têm tempo de permanência e quais não têm: só o
+   * visualizador do Connect fica sob o nosso relógio.
+   */
+  const resolveOpenMode = (document: UnifiedDocument): DocumentOpenMode => {
+    if (isAllowedDocumentInternalPath(document.internalPath)) return "internal";
+    if (document.sourceType !== "upload") return "external";
+    if (document.kind === "pdf" || document.kind === "image" || document.kind === "html") {
+      return "viewer";
+    }
+    if (document.kind === "audio") return "inline";
+    return "external";
+  };
+
+  /**
+   * Registra o momento exato da abertura em `audit_logs` e devolve a abertura para o
+   * relógio de permanência (só no visualizador).
+   */
+  const logAccess = (
+    document: UnifiedDocument,
+    openMode: DocumentOpenMode
+  ): DocumentView | null => {
     const currentUserCollab = findCollaboratorByEmail(collaborators, user?.email);
     if (!user || !currentUserCollab) return null;
     const view: DocumentView = {
@@ -102,13 +128,14 @@ export default function CommercialLibraryClient({
       documentId: document.id,
       documentName: document.title,
       contentType: document.kind,
-      source: "biblioteca_comercial",
+      source: DOCUMENT_AUDIT_SOURCE,
       segment: document.segment,
       userId: getCollaboratorUserId(currentUserCollab),
       userName: currentUserCollab.name,
+      userEmail: currentUserCollab.email ?? user.email ?? undefined,
     };
     void addDocumentToCollection("audit_logs", {
-      eventType: "document_download",
+      eventType: DOCUMENT_OPEN_EVENT,
       userId: view.userId,
       userName: view.userName,
       timestamp: new Date().toISOString(),
@@ -119,11 +146,15 @@ export default function CommercialLibraryClient({
         contentId: document.id,
         contentTitle: document.title,
         contentType: document.kind,
-        source: "biblioteca_comercial",
+        source: DOCUMENT_AUDIT_SOURCE,
         segment: document.segment,
+        userEmail: view.userEmail ?? null,
+        openMode,
+        timeTracked: openMode === "viewer",
+        tags: document.tags ?? [],
       },
     });
-    return view;
+    return openMode === "viewer" ? view : null;
   };
 
   /**
@@ -131,8 +162,10 @@ export default function CommercialLibraryClient({
    * do sistema; áudio toca no card; o resto sai do app.
    */
   const handleOpen = (document: UnifiedDocument) => {
-    if (isAllowedDocumentInternalPath(document.internalPath)) {
-      logAccess(document);
+    const openMode = resolveOpenMode(document);
+
+    if (openMode === "internal" && document.internalPath) {
+      logAccess(document, openMode);
       router.push(document.internalPath);
       return;
     }
@@ -146,7 +179,7 @@ export default function CommercialLibraryClient({
       return;
     }
 
-    const view = logAccess(document);
+    const view = logAccess(document, openMode);
 
     if (
       (document.kind === "pdf" || document.kind === "image") &&
