@@ -4,14 +4,13 @@
  * Valores iniciais, a calibrar com o uso do piloto.
  */
 
+import { postKind, type KindLike } from './model';
+
 const HOUR = 60 * 60 * 1000;
 export const HALF_LIFE_HOURS = 24;
 export const MAX_ENGAGEMENT_BONUS = 0.5;
 
-export interface Rankable {
-  kind?: 'noticia' | 'aviso' | 'evento';
-  event?: unknown;
-  importance: 'normal' | 'importante';
+export interface Rankable extends KindLike {
   highlightUntil?: string | null;
   expiresAt?: string | null;
   createdAt: string;
@@ -19,8 +18,8 @@ export interface Rankable {
   commentCount: number;
 }
 
-/** Só Aviso tem destaque. Publicação antiga Importante com evento conta como Evento (ver `postKind`). */
-const isAviso = (p: Rankable) => (p.kind ? p.kind === 'aviso' : p.importance === 'importante' && !p.event);
+/** Só Aviso tem destaque. O tipo vem de `postKind` (notícia da aba Notícias nunca é Aviso). */
+const isAviso = (p: Rankable) => postKind(p) === 'aviso';
 
 export const isHighlighted = (p: Rankable, now = Date.now()) => isAviso(p) && !!p.highlightUntil && Date.parse(p.highlightUntil) > now;
 

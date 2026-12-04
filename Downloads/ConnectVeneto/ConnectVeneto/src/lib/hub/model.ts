@@ -30,7 +30,10 @@ export const HUB_STORAGE_FOLDER = 'publicacoes';
 export const REACTION_EMOJIS = ['👍', '❤️', '👏', '💡', '🎉'] as const;
 export const RSVP_ANSWERS = ['vou', 'talvez', 'nao'] as const;
 export const IMPORTANCE = ['normal', 'importante'] as const;
-/** Tipo da Publicação. Notícia só vai para o Feed; Aviso vai para o Feed e para Avisos; Evento vai para o Feed e para a Agenda. */
+/**
+ * Tipo da Publicação. Notícia vai para Publicações (último bloco da Home e /publicacoes) e para o
+ * Resumo diário; Aviso fica só no card Avisos da Home, até o prazo; Evento vai para a Agenda.
+ */
 export const POST_KINDS = ['noticia', 'aviso', 'evento'] as const;
 export const POST_STATUS = ['published', 'archived'] as const;
 
@@ -220,11 +223,22 @@ export const createPostSchema = z.object({
 });
 export type CreatePostInput = z.infer<typeof createPostSchema>;
 
+/** O que basta para saber o tipo de uma Publicação (post do feed, prévia ou entrada da API). */
+export interface KindLike {
+  kind?: PostKind;
+  importance: Importance;
+  event?: unknown;
+  source?: HubPost['source'];
+}
+
 /**
- * Tipo de uma Publicação: o gravado ou, nas antigas, o deduzido (com evento é Evento; Importante é
- * Aviso; o resto é Notícia). Um Aviso antigo com evento passa a ser Evento.
+ * Tipo de uma Publicação — a ÚNICA regra (Home, Avisos, Publicações e Resumo usam esta função).
+ * Vinda da aba Notícias (`source: 'news'`) é sempre Notícia: o "Destaque" de lá não vira Aviso.
+ * Nas demais vale o tipo gravado ou, nas antigas sem tipo, o deduzido (com evento é Evento;
+ * Importante é Aviso; o resto é Notícia).
  */
-export function postKind(p: Pick<HubPost, 'kind' | 'importance' | 'event'>): PostKind {
+export function postKind(p: KindLike): PostKind {
+  if (p.source === 'news') return 'noticia';
   if (p.kind) return p.kind;
   if (p.event) return 'evento';
   return p.importance === 'importante' ? 'aviso' : 'noticia';
@@ -235,7 +249,7 @@ export function postKind(p: Pick<HubPost, 'kind' | 'importance' | 'event'>): Pos
  * precisa de evento; Notícia é Normal e sem evento. Devolve o erro em português, se houver.
  */
 export function normalizePostInput(input: CreatePostInput): { ok: true; value: CreatePostInput & { kind: PostKind } } | { ok: false; error: string } {
-  const kind = input.kind ?? postKind({ importance: input.importance, event: input.event as HubEvent | undefined });
+  const kind = input.kind ?? postKind({ importance: input.importance, event: input.event });
   if (kind === 'aviso') {
     if (!input.highlightUntil) return { ok: false, error: 'Informe até quando o aviso vale.' };
     return { ok: true, value: { ...input, kind, importance: 'importante', event: undefined } };

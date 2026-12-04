@@ -2,33 +2,29 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { BellRing, Loader2, Newspaper, PenSquare } from 'lucide-react';
+import { Loader2, Newspaper } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ChannelChips } from '@/components/hub-feed/ChannelChips';
 import { FeedPost } from '@/components/hub-feed/FeedPost';
 import { HubDigestModal } from '@/components/hub-feed/HubDigestModal';
 import { HubPage } from '@/components/hub-feed/HubPage';
-import { NewPostDialog } from '@/components/hub-feed/NewPostDialog';
+import { PostDialog } from '@/components/hub-feed/PostDialog';
 import { HubApiError, useHubFeed, useHubFeedActions } from '@/hooks/useHubFeed';
 import { toast } from '@/hooks/use-toast';
 import { followedNews } from '@/lib/hub/home';
-import { postKind, type PostKind } from '@/lib/hub/model';
-import { isHighlighted, rankFeed } from '@/lib/hub/ranking';
+import { postKind } from '@/lib/hub/model';
+import { rankFeed } from '@/lib/hub/ranking';
 
 /**
- * Publicações: Notícias e Avisos por canal. Aviso também vai para Avisos, na Home. Eventos não entram
- * aqui: ficam na Agenda e Eventos, onde são criados e excluídos.
+ * Publicações: só as Notícias, por canal. Notícia nasce em Conteúdo › Notícias (admin), não aqui.
+ * Avisos ficam só no card Avisos da Home ("Novo aviso"); Eventos, na Agenda e Eventos. Link direto
+ * (?p=) de um Aviso ou Evento abre a publicação por cima da página.
  */
 export default function PublicacoesPage() {
   const { data, isLoading, error } = useHubFeed();
   const { follow } = useHubFeedActions();
   const [channelFilter, setChannelFilter] = useState('all');
-  const [newPostOpen, setNewPostOpen] = useState(false);
-  const [newKind, setNewKind] = useState<PostKind>('noticia');
-  const startPost = (kind: PostKind) => {
-    setNewKind(kind);
-    setNewPostOpen(true);
-  };
+  const [dialogPostId, setDialogPostId] = useState<string | null>(null);
   const [digestOpen, setDigestOpen] = useState(false);
   const focusPostId = useSearchParams().get('p');
   const router = useRouter();
@@ -37,12 +33,12 @@ export default function PublicacoesPage() {
   const channelName = (id: string) => channels.find((c) => c.id === id)?.name ?? '';
   const followedIds = useMemo(() => channels.filter((c) => c.following).map((c) => c.id), [channels]);
 
-  // "Todos": canais seguidos + Avisos valendo (de qualquer canal). Num canal: tudo dele.
+  // Só Notícias. "Todos": dos canais seguidos. Num canal: todas as dele.
   const feed = useMemo(() => {
-    const ranked = rankFeed((data?.posts ?? []).filter((p) => postKind(p) !== 'evento'));
+    const ranked = rankFeed((data?.posts ?? []).filter((p) => postKind(p) === 'noticia'));
     if (channelFilter !== 'all') return ranked.filter((p) => p.channelId === channelFilter);
     const followed = new Set(followedIds);
-    return ranked.filter((p) => isHighlighted(p) || followed.has(p.channelId));
+    return ranked.filter((p) => followed.has(p.channelId));
   }, [data, followedIds, channelFilter]);
 
   // Notícias que chegaram depois do último Resumo diário, por canal.
@@ -56,12 +52,18 @@ export default function PublicacoesPage() {
     return counts;
   }, [data, followedIds]);
 
-  // Link direto (/publicacoes?p=<id>): notificações, Resumo, Avisos e "Copiar link". Se a
-  // publicação não está em "Todos" (canal não seguido), abre o canal dela antes de rolar.
+  // Link direto (/publicacoes?p=<id>): notificações, Resumo, Avisos e "Copiar link". Aviso ou
+  // Evento não estão na lista: abrem por cima. Notícia de canal não seguido: abre o canal dela antes
+  // de rolar.
   const focusHandled = useRef<string | null>(null);
   useEffect(() => {
     if (!focusPostId || !data || focusHandled.current === focusPostId) return;
     const target = data.posts.find((p) => p.id === focusPostId);
+    if (target && postKind(target) !== 'noticia') {
+      focusHandled.current = focusPostId;
+      setDialogPostId(target.id);
+      return;
+    }
     if (target && !feed.some((p) => p.id === focusPostId)) {
       setChannelFilter(target.channelId);
       return;
@@ -75,7 +77,6 @@ export default function PublicacoesPage() {
   const onFollow = (channelId: string, following: boolean) =>
     follow.mutateAsync({ channelId, following }).catch(() => toast({ title: 'Não foi possível atualizar o canal', variant: 'destructive' }));
 
-  const canPublish = channels.some((c) => c.canPublish);
   const notInPilot = error instanceof HubApiError && error.status === 403;
   // Sem acesso à nova Home (revogado): vai direto para o Painel Inicial, sem aviso.
   useEffect(() => {
@@ -89,7 +90,7 @@ export default function PublicacoesPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="min-w-0">
               <h1 className="font-headline text-2xl font-bold sm:text-3xl">Publicações</h1>
-              <p className="text-sm text-muted-foreground sm:text-base">Notícias e avisos da Vêneto, por canal.</p>
+              <p className="text-sm text-muted-foreground sm:text-base">Notícias da Vêneto, por canal.</p>
             </div>
             {data && (
               <Button onClick={() => setDigestOpen(true)} variant="outline">
@@ -97,16 +98,6 @@ export default function PublicacoesPage() {
               </Button>
             )}
           </div>
-          {canPublish && (
-            <div className="grid grid-cols-2 gap-2 sm:max-w-md" role="group" aria-label="Publicar">
-              <Button onClick={() => startPost('noticia')} className="shadow-sm">
-                <PenSquare className="mr-2 h-4 w-4 shrink-0" /> <span className="truncate">Notícia</span>
-              </Button>
-              <Button onClick={() => startPost('aviso')} variant="outline">
-                <BellRing className="mr-2 h-4 w-4 shrink-0" /> <span className="truncate">Aviso</span>
-              </Button>
-            </div>
-          )}
         </header>
 
         {notInPilot ? null : (
@@ -114,7 +105,7 @@ export default function PublicacoesPage() {
             <div className="grid gap-2">
               <ChannelChips channels={channels} channelFilter={channelFilter} onChannelFilter={setChannelFilter} onFollow={onFollow} newCounts={newCounts} />
               {channelFilter === 'all' && (
-                <p className="text-sm text-muted-foreground">Mostrando os canais que você segue e os avisos. Escolha um canal para ver tudo dele.</p>
+                <p className="text-sm text-muted-foreground">Mostrando os canais que você segue. Escolha um canal para ver tudo dele.</p>
               )}
             </div>
             {channelFilter !== 'all' && (
@@ -157,7 +148,7 @@ export default function PublicacoesPage() {
           </main>
         )}
       </HubPage>
-      {canPublish && data && <NewPostDialog key={newKind} open={newPostOpen} onOpenChange={setNewPostOpen} channels={channels} viewer={data.viewer} kind={newKind} />}
+      <PostDialog postId={dialogPostId} onOpenChange={(o) => !o && setDialogPostId(null)} />
       {digestOpen && <HubDigestModal onDemand since={data?.digestSeenAt} onOpenChange={setDigestOpen} />}
     </>
   );

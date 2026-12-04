@@ -1,6 +1,6 @@
 # ConnectVeneto — Comunicação Interna
 
-Hub centralizado de comunicação interna da Vêneto. A Home do Connect mostra o que a pessoa precisa fazer e saber (pendências, Avisos, agenda, pessoas e equipes, indicadores); as Notícias chegam pelo Resumo diário e ficam guardadas na página Publicações, por canal.
+Hub centralizado de comunicação interna da Vêneto. A Home do Connect mostra o que a pessoa precisa fazer e saber (pendências, Avisos, agenda, pessoas e equipes, indicadores) e, no fim, o bloco Publicações com as Notícias mais recentes; as Notícias também chegam pelo Resumo diário e ficam guardadas na página Publicações, por canal. Notícia e Aviso são independentes: um nunca aparece no lugar do outro.
 
 ## Language
 
@@ -11,15 +11,15 @@ Espaço temático onde publicações são organizadas (ex.: Tecnologia, Eventos)
 _Avoid_: grupo, comunidade, newsletter
 
 **Publicação**:
-Conteúdo publicado por um Publicador em um Canal. Tem um de três tipos, cada um com o seu botão: Notícia, Aviso ou Evento. Todos entram no Feed; pode conter imagens, vídeo, arquivos, botões e enquete.
+Conteúdo publicado em um Canal. Tem um de três tipos (`kind`), cada um com a sua origem: Notícia, Aviso ou Evento. Pode conter imagens, vídeo, arquivos, botões e enquete.
 _Avoid_: post, comunicado
 
 **Notícia**:
-Publicação Normal: cultura, conquistas, employer branding. Não aparece na Home; chega pelo Resumo diário e fica em Publicações. (As Notícias antigas de `newsItems` são o legado migrado para cá.)
+Publicação de cultura, conquistas, employer branding. Nasce só em Conteúdo › Notícias (admin, `newsItems`, espelhada em `hubPosts` com `source: 'news'`). Aparece no bloco Publicações da Home (as mais recentes, por data), na página Publicações e no Resumo diário. Nunca vira Aviso: o "Destaque" da aba Notícias vale só para o Painel antigo (`/dashboard`).
 _Avoid_: post, novidade
 
 **Aviso**:
-Publicação do tipo Aviso: um recado com prazo (ex.: entrega de documento). Entra no Feed e, enquanto vale o Prazo do aviso, no widget Avisos da Home. Não tem evento e não entra na Agenda.
+Publicação do tipo Aviso: um recado com prazo (ex.: entrega de documento). Nasce só no botão "Novo aviso" do card Avisos e aparece só nesse card da Home, enquanto vale o Prazo do aviso. Não entra em Publicações, não tem evento e não entra na Agenda.
 _Avoid_: alerta, comunicado, destaque
 
 **Publicador**:
@@ -31,11 +31,11 @@ Colaborador responsável por um Canal e por quem pode publicar nele.
 _Avoid_: moderador, admin do canal
 
 **Importância**:
-Nível de uma Publicação: Normal (Notícia) ou Importante (Aviso). Na tela de publicar aparece como "Tipo: Notícia | Aviso".
+Campo técnico de uma Publicação: Importante para Aviso, Normal para os demais. Não define o tipo: quem define é `kind` (e, nas Notícias vindas do admin, a origem `source: 'news'`).
 _Avoid_: prioridade, urgência, crítico
 
 **Importante**:
-Publicação que, durante o Prazo do aviso, aparece em Avisos na Home e no topo de Publicações, sem exigir confirmação de leitura.
+Aviso que, durante o Prazo do aviso, aparece no card Avisos da Home, sem exigir confirmação de leitura.
 
 **Prazo do aviso**:
 Data, definida pelo Publicador ("válido até"), até a qual uma Publicação Importante é Aviso. "Encerrar aviso" antecipa o fim; a Publicação continua no Canal.
@@ -51,14 +51,14 @@ _Avoid_: comentário aprovado, destaque
 ### Consumo
 
 **Home**:
-Página inicial do Connect (piloto em `/inicio`): Avisos (com "Novo aviso" para Publicadores), To-do (tarefas do TrackFlow), Agenda, Pessoas e equipes e Indicadores. Não tem Feed.
+Página inicial do Connect (piloto em `/inicio`): Avisos (com "Novo aviso" para Publicadores), To-do (tarefas do TrackFlow), Agenda, Pessoas e equipes, Indicadores e, no fim, Publicações (as Notícias mais recentes). Não tem Feed.
 _Avoid_: dashboard, painel, mural
 
 **Publicações (página)**:
-Página `/publicacoes` com o Feed completo por Canal. É para onde levam o Resumo diário, as notificações e os links de Publicação.
+Página `/publicacoes` com todas as Notícias por Canal (sem botões de publicar). É para onde levam o Resumo diário, as notificações e os links de Publicação; link de um Aviso ou Evento abre por cima da página.
 
 **Feed**:
-Fluxo de Publicações da página Publicações. Abre em **Todos** (Canais seguidos + Avisos); escolher um Canal mostra tudo dele.
+Fluxo de Notícias da página Publicações. Abre em **Todos** (Canais seguidos); escolher um Canal mostra todas as Notícias dele.
 _Avoid_: mural, timeline
 
 **Resumo diário**:

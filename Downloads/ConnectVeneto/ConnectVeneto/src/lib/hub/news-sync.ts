@@ -10,8 +10,6 @@ import { logSecurityEvent } from '@/lib/security';
 import { parseVideoUrl } from './media';
 import { HUB_COLLECTIONS, INSTITUTIONAL_CHANNEL_ID } from './model';
 
-const DAY = 24 * 60 * 60 * 1000;
-const HIGHLIGHT_DAYS = 14;
 const AUTHOR = { email: 'comunicacao@venetomfo.com.br', name: 'Comunicação Vêneto', position: 'RH e Comunicação' };
 
 const plain = (t = '') => t.replace(/<[^>]+>/g, ' ').replace(/[#*_>`]+/g, '').replace(/\s+/g, ' ').trim();
@@ -46,8 +44,11 @@ export async function syncNewsItemToHub(newsId: string): Promise<void> {
       authorPosition: AUTHOR.position,
       title: String(n.title ?? '').slice(0, 200),
       body: (String(n.snippet ?? '').trim() || plain(n.content).slice(0, 600) || n.title || '').slice(0, 10000),
-      importance: n.isHighlight ? 'importante' : 'normal',
-      highlightUntil: n.isHighlight ? new Date(Date.parse(date) + HIGHLIGHT_DAYS * DAY).toISOString() : null,
+      // Sempre Notícia: o "Destaque" da aba Notícias vale só para o Painel antigo (/dashboard) e
+      // não transforma a notícia em Aviso. Aviso nasce só no "Novo aviso" da Home.
+      kind: 'noticia',
+      importance: 'normal',
+      highlightUntil: null,
       images: isHttps(n.imageUrl) ? [{ url: n.imageUrl, ...(n.imageStoragePath ? { storagePath: n.imageStoragePath } : {}) }] : [],
       video,
       files: [],
