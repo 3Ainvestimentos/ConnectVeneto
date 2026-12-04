@@ -48,6 +48,18 @@ describe('hub/home', () => {
     expect(activeAvisos(posts, NOW).map((p) => p.id)).toEqual(['ferias', 'declaracao']);
   });
 
+  it('notícia da aba Notícias nunca vira Aviso, mesmo com "Destaque" (resto de dado antigo)', () => {
+    const posts = [
+      post({ id: 'news-destaque', source: 'news', importance: 'importante', highlightUntil: '2026-10-30T00:00:00Z' }),
+      post({ id: 'news-normal', source: 'news', kind: 'noticia', createdAt: '2026-10-16T10:00:00Z' }),
+      post({ id: 'aviso', kind: 'aviso', importance: 'importante', highlightUntil: '2026-10-30T00:00:00Z' }),
+      post({ id: 'evento', kind: 'evento', event: { start: '2026-10-20T12:00:00Z' } }),
+    ];
+    expect(followedNews(posts, ['institucional'], 'eu@x').map((p) => p.id)).toEqual(['news-destaque', 'news-normal']);
+    expect(activeAvisos(posts, NOW).map((p) => p.id)).toEqual(['aviso']);
+    expect(postKind({ source: 'news', kind: 'aviso', importance: 'importante' })).toBe('noticia');
+  });
+
   it('postKind e normalizePostInput: cada tipo com as suas regras', () => {
     expect(postKind({ importance: 'importante', event: { start: 'x', place: '', audience: 'Interno' } })).toBe('evento');
     expect(postKind({ importance: 'importante' })).toBe('aviso');

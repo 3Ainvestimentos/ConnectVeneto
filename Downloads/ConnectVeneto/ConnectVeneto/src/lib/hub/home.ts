@@ -2,6 +2,7 @@
  * Regras da Home sobre as Publicações: quais Notícias são novas (desde o último Resumo visto)
  * e quais Avisos estão valendo. Mesmo critério do `listDigest` no servidor.
  */
+import { postKind } from './model';
 import { isExpired, isHighlighted, type Rankable } from './ranking';
 
 interface PostLike extends Rankable {
@@ -9,12 +10,14 @@ interface PostLike extends Rankable {
   authorEmail: string;
 }
 
-/** Notícias dos canais seguidos, de outras pessoas, mais recentes primeiro. Eventos ficam na Agenda. */
+/**
+ * Notícias dos canais seguidos, de outras pessoas, mais recentes primeiro (só por data: o "Destaque"
+ * da aba Notícias não muda a ordem aqui). Avisos ficam no card Avisos; Eventos, na Agenda.
+ */
 export function followedNews<T extends PostLike>(posts: T[], followedChannelIds: Iterable<string>, viewerEmail: string): T[] {
   const followed = new Set(followedChannelIds);
-  const isNews = (p: T) => (p.kind ? p.kind === 'noticia' : p.importance === 'normal' && !p.event);
   return posts
-    .filter((p) => isNews(p) && followed.has(p.channelId) && p.authorEmail !== viewerEmail && !isExpired(p))
+    .filter((p) => postKind(p) === 'noticia' && followed.has(p.channelId) && p.authorEmail !== viewerEmail && !isExpired(p))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }
 

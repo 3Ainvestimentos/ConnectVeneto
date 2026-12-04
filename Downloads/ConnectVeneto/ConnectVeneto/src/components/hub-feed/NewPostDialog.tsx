@@ -176,8 +176,8 @@ function CalendarImport({ onPick }: { onPick: (item: CalendarItem) => void }) {
 const KIND_TITLE: Record<PostKind, string> = { noticia: 'Nova notícia', aviso: 'Novo aviso', evento: 'Novo evento' };
 const KIND_HINT: Record<PostKind, string> = {
   noticia: 'Vai para Publicações e para o Resumo diário.',
-  aviso: 'Vai para Publicações e fica em Avisos, na Home, até o prazo.',
-  evento: 'Vai para Publicações e para a Agenda e Eventos, com confirmação de presença.',
+  aviso: 'Fica em Avisos, na Home, até o prazo. Não entra em Publicações.',
+  evento: 'Vai para a Agenda e Eventos, com confirmação de presença.',
 };
 
 const newEvent = (): EventDraft => ({ date: toDateInput(daysFromNow(14)), start: '09:00', end: '', place: '', audience: 'Interno', addToCompanyCalendar: false });
@@ -193,7 +193,10 @@ export function NewPostDialog({
   onOpenChange: (open: boolean) => void;
   channels: FeedChannel[];
   viewer: { email: string; name: string };
-  /** Cada tipo tem o seu botão: Notícia (só Feed), Aviso (Feed + Avisos) e Evento (Feed + Agenda). */
+  /**
+   * Cada tipo tem o seu botão: Aviso ("Novo aviso", card Avisos) e Evento (Agenda e Eventos).
+   * Notícia nasce em Conteúdo › Notícias (admin), não por aqui.
+   */
   kind?: PostKind;
 }) {
   const { user } = useAuth();

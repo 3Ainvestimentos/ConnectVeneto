@@ -19,8 +19,6 @@ import { initializeApp, cert, getApps } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
 const APPLY = process.argv.includes('--apply');
-const DAY = 24 * 60 * 60 * 1000;
-const HIGHLIGHT_DAYS = 14;
 const AUTHOR = { email: 'comunicacao@venetomfo.com.br', name: 'Comunicação Vêneto', position: 'RH e Comunicação' };
 
 if (!getApps().length) {
@@ -77,8 +75,10 @@ for (const n of news) {
     authorPosition: AUTHOR.position,
     title: String(n.title ?? '').slice(0, 200),
     body: (n.snippet?.trim() || plain(n.content).slice(0, 600) || n.title || '').slice(0, 10000),
-    importance: n.isHighlight ? 'importante' : 'normal',
-    highlightUntil: n.isHighlight ? new Date(Date.parse(date) + HIGHLIGHT_DAYS * DAY).toISOString() : null,
+    // Sempre Notícia (mesmo mapeamento de src/lib/hub/news-sync.ts): o "Destaque" não vira Aviso.
+    kind: 'noticia',
+    importance: 'normal',
+    highlightUntil: null,
     images: isHttps(n.imageUrl) ? [{ url: n.imageUrl, ...(n.imageStoragePath ? { storagePath: n.imageStoragePath } : {}) }] : [],
     video: videoOf(n.videoUrl) ?? null,
     files: [],
